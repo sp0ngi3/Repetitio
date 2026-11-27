@@ -194,6 +194,12 @@
 }
 .wiki-overview { --wiki-border: var(--border); --wiki-muted: var(--muted); --wiki-link: var(--accent-2); margin: 24px 0; padding: 24px 0; border-top: 1px solid var(--wiki-border); border-bottom: 1px solid var(--wiki-border); }
 [data-theme="dark"] .wiki-overview { --wiki-border: var(--border); --wiki-muted: var(--muted); --wiki-link: var(--accent-2); }
+.overview-wiki-link { margin-bottom: 16px; }
+.wiki-article-overview .list-row { gap: 12px; align-items: center; }
+.wiki-article-overview .list-row > div { min-width: 0; overflow-wrap: anywhere; }
+.wiki-article-overview .list-row > button { flex-shrink: 0; }
+.wiki-article-overview .wiki-overview-controls { justify-content: flex-start; }
+.wiki-article-overview .wiki-overview-controls select { max-width: min(100%, 32rem); }
 .wiki-overview-coverage { display: grid; grid-template-columns: 180px minmax(0, 1fr); align-items: center; gap: 24px; margin: 20px 0; }
 .wiki-overview-coverage div { display: grid; gap: 4px; }
 .wiki-overview-coverage progress { width: 100%; height: 12px; accent-color: var(--wiki-link); }

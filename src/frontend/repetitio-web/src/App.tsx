@@ -6,6 +6,7 @@ import { DsaPage } from "./DsaPage";
 import { FlashcardsPage } from "./FlashcardsPage";
 import { NotesCompanion, NotesPage } from "./NotesPage";
 import { SystemDesignPage } from "./SystemDesignPage";
+import { WikiArticleOverview } from "./WikiArticleOverview";
 import { WikiReviewSettings } from "./WikiLearning";
 import { AppFooter, AppHeader, appPages, type AppPage } from "./AppChrome";
 import { PwaUpdateNotice } from "./PwaUpdateNotice";
@@ -68,7 +69,7 @@ export function App() {
   );
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [focusedLearningTarget, setFocusedLearningTarget] = useState<FocusedLearningTarget | null>(null);
-  const [focusedWikiTarget, setFocusedWikiTarget] = useState<{ id: string; kind: WikiStudyModeProgress["kind"]; nonce: number } | null>(null);
+  const [focusedWikiTarget, setFocusedWikiTarget] = useState<{ id: string; kind?: WikiStudyModeProgress["kind"]; nonce: number } | null>(null);
   const [basicExercises, setBasicExercises] = useState<BasicExercise[]>([]);
   const [items, setItems] = useState<LearningItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -203,6 +204,10 @@ export function App() {
           dashboard={dashboard}
           groupedCounts={groupedCounts}
           onOpenItem={openLearningTarget}
+          onOpenWikiArticle={id => {
+            setFocusedWikiTarget({ id, nonce: Date.now() });
+            setActivePage("wiki");
+          }}
         />
       ) : null}
 
@@ -323,6 +328,7 @@ interface OverviewPageProps {
   groupedCounts: Record<LearningItemType, number>;
   /** Opens a concrete learning item in its owning module. */
   onOpenItem: (target: LearningNavigationTarget) => void;
+  onOpenWikiArticle: (id: string) => void;
 }
 
 /**
@@ -332,8 +338,14 @@ interface OverviewPageProps {
  * @returns The overview page.
  */
 function OverviewPage(props: OverviewPageProps) {
+  const [showWiki, setShowWiki] = useState(false);
+  if (showWiki) return <WikiArticleOverview onOpenArticle={props.onOpenWikiArticle} onBack={() => setShowWiki(false)} />;
+
   return (
     <>
+      <button type="button" className="secondary-button compact-button overview-wiki-link" onClick={() => setShowWiki(true)}>
+        Wiki progress <ArrowUpRight size={15} aria-hidden="true" />
+      </button>
       <section className="metric-grid" aria-label="Learning metrics">
         <Metric label="Practices today" value={props.dashboard?.practicesToday ?? 0} icon={Activity} />
         <Metric label="This week" value={props.dashboard?.practicesThisWeek ?? 0} icon={CalendarDays} />

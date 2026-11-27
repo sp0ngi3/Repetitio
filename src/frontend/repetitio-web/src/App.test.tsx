@@ -734,6 +734,7 @@ beforeEach(() => {
   }));
   vi.mocked(deleteNotePage).mockResolvedValue();
   vi.mocked(getWikiTree).mockResolvedValue(wikiTreeNodes);
+  vi.mocked(getWikiStudy).mockClear();
   vi.mocked(getWikiStudy).mockResolvedValue({ intervalDays: 30, pages: [], history: [] });
   vi.mocked(getWikiPages).mockResolvedValue({
     items: wikiPages,
@@ -817,6 +818,37 @@ beforeEach(() => {
 });
 
 describe("App", () => {
+  it("opens Wiki progress from Overview, filters large trees and opens the selected article", async () => {
+    const root = { id: "root", title: "Databases", path: "databases", parentId: null,
+      isArchived: false, reviewEnabled: true, effectiveReviewEnabled: true, intervalDays: null, modes: [] };
+    const article = { ...root, id: wikiPages[0].id, title: wikiPages[0].title,
+      path: "databases/zz-article", parentId: root.id, isGolden: true,
+      modes: [{ kind: "quiz" as const, total: 2, covered: 2, correct: 2,
+        completedRounds: 6, lastPracticedAt: null, lastCompletedAt: null, nextReviewAt: null }] };
+    vi.mocked(getWikiStudy).mockResolvedValue({
+      intervalDays: 30, history: [],
+      pages: [root, article, { ...root, id: "networks", title: "Networks", path: "networks" },
+        { ...root, id: "archived", path: "databases/archive", parentId: root.id, isArchived: true },
+        { ...root, id: "archived-child", path: "databases/archive/child", parentId: "archived" },
+        ...Array.from({ length: 13 }, (_, i) => ({ ...root, id: `topic-${i}`,
+          path: `databases/topic-${i}`, parentId: root.id, title: `Topic ${i}` }))]
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Wiki progress" }));
+    expect(await screen.findByText("15 articles · 1 Golden · 2 / 2 checks covered")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Open article/ })).toHaveLength(12);
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("Quiz 6/6")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Topic tree"), { target: { value: "networks" } });
+    expect(screen.getByRole("button", { name: "Open article Networks" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Topic tree"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Find an article"), { target: { value: "zz-article" } });
+    fireEvent.click(screen.getByRole("button", { name: `Open article ${article.title}` }));
+    expect(await screen.findByRole("heading", { name: article.title })).toBeInTheDocument();
+    expect(getWikiPage).toHaveBeenCalledWith(article.id);
+  });
+
+
   it("keeps Wiki study out of Overview without removing the Wiki workspace", async () => {
     render(<App />);
     await screen.findByText("Learning areas");

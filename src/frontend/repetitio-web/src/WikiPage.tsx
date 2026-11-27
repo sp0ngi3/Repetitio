@@ -298,7 +298,7 @@ export function WikiPage({ focusPageId, focusStudyKind }: {
   const [pages, setPages] = useState<WikiPageRecord[]>([]);
   const [selectedPage, setSelectedPage] = useState<WikiPageRecord | null>(null);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
-  const [view, setView] = useState<WikiView>(focusPageId ? "study" : "article");
+  const [view, setView] = useState<WikiView>(focusPageId && focusStudyKind ? "study" : "article");
   const inlineTree = !compact || tabletLandscape && (view === "article" || view === "explore" || view === "reviews");
   const [editingPageId, setEditingPageId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
