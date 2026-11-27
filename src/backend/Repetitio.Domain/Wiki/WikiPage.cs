@@ -84,6 +84,7 @@ public sealed class WikiPage
     /// Gets or sets whether the user has manually marked this page as studied.
     /// </summary>
     public bool IsStudied { get; set; }
+    public bool IsGolden { get; set; }
 
     public bool ReviewEnabled { get; set; } = true;
     public int? ReviewIntervalDays { get; set; }

@@ -174,6 +174,7 @@ export function WikiProgressSummary({ progress }: { progress?: WikiStudyPageProg
     {!progress.effectiveReviewEnabled ? <span>Review tracking off{progress.isArchived ? " · archived" : ""}</span> : null}
     {progress.modes.filter(mode => mode.total > 0).map(mode => <div key={mode.kind}>
       <strong>{mode.kind === "quiz" ? "Quiz" : "Flashcards"}</strong>
+      <span>{Math.min(mode.completedRounds ?? 0, 6)} / 6 rounds for Golden</span>
       <span>Last practiced: {displayDate(mode.lastPracticedAt)}</span>
       <span>{mode.covered} / {mode.total} covered · {mode.correct} correct</span>
       <span className={mode.nextReviewAt && new Date(mode.nextReviewAt) <= new Date() ? "wiki-review-due" : ""}>

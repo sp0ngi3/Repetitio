@@ -655,6 +655,9 @@ namespace Repetitio.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsArchived")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("IsGolden")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("IsStudied")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
@@ -885,6 +888,9 @@ namespace Repetitio.Infrastructure.Persistence.Migrations
                     b.Property<string>("Kind")
                         .HasMaxLength(16)
                         .HasColumnType("TEXT");
+
+                    b.Property<int>("CompletedRounds")
+                        .HasColumnType("INTEGER");
 
                     b.Property<DateTime?>("LastCompletedAt")
                         .HasColumnType("TEXT");

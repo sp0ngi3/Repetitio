@@ -7,6 +7,8 @@ namespace Repetitio.Infrastructure.Wiki;
 
 public sealed class WikiStudyService(RepetitioDbContext db)
 {
+    private const int GoldenRounds = 6;
+
     public static bool IsEnabled(WikiPage page, IReadOnlyDictionary<Guid, WikiPage> pages)
     {
         if (!page.ReviewEnabled) return false;
@@ -49,8 +51,8 @@ public sealed class WikiStudyService(RepetitioDbContext db)
                 return new WikiStudyModeProgress(kind, ids.Count, latest.Length, latest.Count(a => a.IsCorrect),
                     state?.LastPracticedAt, state?.LastCompletedAt,
                     IsEnabled(page, pageById) && ids.Count > 0 && state?.LastCompletedAt is DateTime completed
-                        ? completed.AddDays(page.ReviewIntervalDays ?? interval) : null);
-            }).ToArray())).ToArray();
+                        ? completed.AddDays(page.ReviewIntervalDays ?? interval) : null, state?.CompletedRounds ?? 0);
+            }).ToArray(), page.IsGolden)).ToArray();
         var history = await db.WikiStudySessions.AsNoTracking().OrderByDescending(session => session.CompletedAt)
             .Take(25).Select(session => new WikiStudyHistory(session.Id, session.CompletedAt,
                 session.Answers.Count, session.Answers.Count(answer => answer.IsCorrect))).ToListAsync();
@@ -61,6 +63,7 @@ public sealed class WikiStudyService(RepetitioDbContext db)
     {
         if (request.Id == Guid.Empty || request.Answers is null || request.Answers.Count is 0 or > 5000)
             return "A session ID and between 1 and 5000 answers are required.";
+        await using var transaction = await db.Database.BeginTransactionAsync();
         // The client reuses its ID for retries, so a saved session can never be counted twice.
         if (await db.WikiStudySessions.AnyAsync(session => session.Id == request.Id)) return null;
         if (request.Answers.Select(a => (a.ItemId, a.Kind)).Distinct().Count() != request.Answers.Count)
@@ -96,7 +99,6 @@ public sealed class WikiStudyService(RepetitioDbContext db)
                 ItemId = input.ItemId, Kind = input.Kind, IsCorrect = correct });
         }
         if (session.Answers.Count == 0) return null;
-        await using var transaction = await db.Database.BeginTransactionAsync();
         foreach (var group in session.Answers.GroupBy(a => (a.WikiPageId, a.Kind)))
         {
             var state = await db.WikiStudyProgress.FindAsync(group.Key.WikiPageId, group.Key.Kind);
@@ -110,7 +112,20 @@ public sealed class WikiStudyService(RepetitioDbContext db)
                 .Select(a => a.ItemId).Distinct().ToListAsync();
             var covered = previous.Concat(group.Select(a => a.ItemId)).ToHashSet();
             state.LastPracticedAt = now;
-            if (ItemIds(pageById[group.Key.WikiPageId], group.Key.Kind).IsSubsetOf(covered)) state.LastCompletedAt = now;
+            if (ItemIds(pageById[group.Key.WikiPageId], group.Key.Kind).IsSubsetOf(covered))
+            {
+                state.LastCompletedAt = now;
+                state.CompletedRounds++;
+            }
+        }
+        foreach (var pageId in session.Answers.Select(answer => answer.WikiPageId).Distinct())
+        {
+            var page = pageById[pageId];
+            if (page.IsGolden) continue;
+            var quiz = await db.WikiStudyProgress.FindAsync(page.Id, "quiz");
+            var flashcards = await db.WikiStudyProgress.FindAsync(page.Id, "flashcard");
+            page.IsGolden = (page.QuizQuestions.Count == 0 || quiz?.CompletedRounds >= GoldenRounds)
+                && (page.Flashcards.Count == 0 || flashcards?.CompletedRounds >= GoldenRounds);
         }
         db.WikiStudySessions.Add(session);
         await db.SaveChangesAsync();
@@ -124,7 +139,7 @@ public sealed class WikiStudyService(RepetitioDbContext db)
     private IQueryable<WikiPage> PageMetadataQuery() => db.WikiPages.AsNoTracking().Select(page => new WikiPage
     {
         Id = page.Id, ParentId = page.ParentId, Title = page.Title, Path = page.Path,
-        IsArchived = page.IsArchived, ReviewEnabled = page.ReviewEnabled, ReviewIntervalDays = page.ReviewIntervalDays
+        IsArchived = page.IsArchived, IsGolden = page.IsGolden, ReviewEnabled = page.ReviewEnabled, ReviewIntervalDays = page.ReviewIntervalDays
     });
 
     private static HashSet<Guid> ItemIds(WikiPage page, string kind) => kind == "quiz"

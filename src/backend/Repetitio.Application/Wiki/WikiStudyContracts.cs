@@ -5,10 +5,10 @@ public sealed record WikiStudyAnswerRequest(Guid PageId, Guid ItemId, string Kin
 public sealed record WikiReviewPreferenceRequest(bool Enabled, bool IncludeDescendants, int? IntervalDays);
 public sealed record WikiStudySettingsRequest(int IntervalDays);
 public sealed record WikiStudyModeProgress(string Kind, int Total, int Covered, int Correct,
-    DateTime? LastPracticedAt, DateTime? LastCompletedAt, DateTime? NextReviewAt);
+    DateTime? LastPracticedAt, DateTime? LastCompletedAt, DateTime? NextReviewAt, int CompletedRounds);
 public sealed record WikiStudyPageProgress(Guid Id, Guid? ParentId, string Title, string Path,
     bool IsArchived, bool ReviewEnabled, bool EffectiveReviewEnabled, int? IntervalDays,
-    IReadOnlyList<WikiStudyModeProgress> Modes);
+    IReadOnlyList<WikiStudyModeProgress> Modes, bool IsGolden);
 public sealed record WikiStudyHistory(Guid Id, DateTime CompletedAt, int Answered, int Correct);
 public sealed record WikiStudyOverview(int IntervalDays, IReadOnlyList<WikiStudyPageProgress> Pages,
     IReadOnlyList<WikiStudyHistory> History);

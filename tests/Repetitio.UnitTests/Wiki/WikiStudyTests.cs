@@ -20,6 +20,66 @@ namespace Repetitio.UnitTests.Wiki;
 public sealed class WikiStudyTests
 {
     [Fact]
+    public async Task GoldenRequiresSixFullRoundsPerModeAndSurvivesEditingAndRestore()
+    {
+        await using var fixture = await DatabaseFixture.CreateAsync();
+        var db = fixture.Db;
+        var page = CreatePage("Root", "root", 2);
+        var child = CreatePage("Child", "root/child", 1, page.Id);
+        var empty = CreatePage("Reading", "reading", 0);
+        var card = new WikiFlashcard { Id = Guid.NewGuid(), Front = "Front", Back = "Back" };
+        page.Flashcards.Add(card);
+        page.IsStudied = true;
+        db.WikiPages.AddRange(page, child, empty);
+        await db.SaveChangesAsync();
+        var blocked = await InvokeWiki("SetWikiGoldenAsync", db, page.Id, new WikiGoldenRequest(true));
+        Assert.Equal(409, ((IStatusCodeHttpResult)blocked).StatusCode);
+        var marked = await InvokeWiki("SetWikiGoldenAsync", db, empty.Id, new WikiGoldenRequest(true));
+        Assert.Equal(200, ((IStatusCodeHttpResult)marked).StatusCode);
+
+        var study = new WikiStudyService(db);
+        var questions = page.QuizQuestions.ToArray();
+        async Task Practice(params WikiStudyAnswerRequest[] answers)
+        {
+            var request = new SaveWikiStudyRequest(Guid.NewGuid(), answers);
+            Assert.Null(await study.SaveAsync(request));
+            Assert.Null(await study.SaveAsync(request));
+        }
+
+        for (var round = 0; round < 6; round++)
+        {
+            await Practice(Answer(page, questions[0], true), Answer(child, child.QuizQuestions.Single(), true));
+            await Practice(Answer(page, questions[1], false));
+            if (round < 5) await Practice(new WikiStudyAnswerRequest(page.Id, card.Id, "flashcard", null, false));
+        }
+        var overview = await study.GetOverviewAsync();
+        var rootProgress = overview.Pages.Single(topic => topic.Id == page.Id);
+        Assert.False(rootProgress.IsGolden);
+        Assert.Equal(6, rootProgress.Modes.Single(mode => mode.Kind == "quiz").CompletedRounds);
+        Assert.Equal(5, rootProgress.Modes.Single(mode => mode.Kind == "flashcard").CompletedRounds);
+        Assert.True(overview.Pages.Single(topic => topic.Id == child.Id).IsGolden);
+        Assert.True(overview.Pages.Single(topic => topic.Id == empty.Id).IsGolden);
+
+        await Practice(new WikiStudyAnswerRequest(page.Id, card.Id, "flashcard", null, true));
+        db.ChangeTracker.Clear();
+        var edited = await InvokeWiki("ChangeWikiPracticeItemAsync", db, page.Id, "flashcard", card.Id,
+            new ChangeWikiPracticeItemRequest(page.UpdatedAt, true));
+        var response = Assert.IsType<WikiPracticeItemChangeResponse>(((IValueHttpResult)edited).Value);
+        Assert.True(response.Page.IsGolden);
+        Assert.True(response.Page.IsStudied);
+
+        var backup = new RepetitioBackupService(db, new BackupArchiveValidator(), Options.Create(new BackupOptions { Directory = fixture.Backups }));
+        var exported = await backup.ExportAsync();
+        await using var target = await DatabaseFixture.CreateAsync();
+        var restore = new RepetitioBackupService(target.Db, new BackupArchiveValidator(), Options.Create(new BackupOptions { Directory = target.Backups }));
+        using var archive = new MemoryStream(exported.Contents);
+        Assert.True((await restore.ImportAsync(archive)).Imported);
+        var restored = (await new WikiStudyService(target.Db).GetOverviewAsync()).Pages.Single(topic => topic.Id == page.Id);
+        Assert.True(restored.IsGolden);
+        Assert.All(restored.Modes, mode => Assert.Equal(6, mode.CompletedRounds));
+    }
+
+    [Fact]
     public async Task SingleCheckEditAndDeletionKeepUnrelatedIdentitiesHistoryAndBackupCompatibility()
     {
         await using var fixture = await DatabaseFixture.CreateAsync();

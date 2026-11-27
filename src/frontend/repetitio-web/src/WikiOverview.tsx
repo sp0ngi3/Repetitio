@@ -47,6 +47,7 @@ export function WikiOverview({ onPractice }: {
   const total = rows.reduce((sum, row) => sum + row.mode.total, 0);
   const covered = rows.reduce((sum, row) => sum + row.mode.covered, 0);
   const correct = rows.reduce((sum, row) => sum + row.mode.correct, 0);
+  const goldenTopics = overview?.pages.filter(topic => topic.isGolden && !topic.isArchived).length ?? 0;
   const coverage = total ? Math.round(covered / total * 100) : 0;
   const priority = (row: typeof rows[number]) => row.due ? 0 : row.needsPractice ? 1 : row.partial ? 2 : row.never ? 3 : 4;
   const filtered = rows.filter(row => {
@@ -74,6 +75,7 @@ export function WikiOverview({ onPractice }: {
         <progress aria-label="Wiki check coverage" value={covered} max={total || 1} />
       </div>
       <dl className="wiki-overview-metrics">
+        <div><dt>Golden topics</dt><dd>{goldenTopics}</dd></div>
         <div><dt>Due sections</dt><dd>{rows.filter(row => row.due).length}</dd></div>
         <div><dt>Never practiced</dt><dd>{rows.filter(row => row.never).length}</dd></div>
         <div><dt>In progress</dt><dd>{rows.filter(row => row.partial).length}</dd></div>
@@ -93,6 +95,7 @@ export function WikiOverview({ onPractice }: {
           const label = row.mode.kind === "quiz" ? "Quiz" : "Flashcards";
           return <li key={row.topic.id + row.mode.kind}>
             <div className="wiki-overview-topic"><strong>{row.topic.title}</strong><small>{row.topic.path}</small>
+              <span>{row.topic.isGolden ? "★ Golden · " : ""}{Math.min(row.mode.completedRounds ?? 0, 6)} / 6 rounds</span>
               <span>{label} · {row.mode.covered} / {row.mode.total} covered · {row.mode.correct} correct</span>
               <span className={row.due || row.needsPractice ? "wiki-review-due" : ""}>
                 {row.due ? "Review due" : row.never ? "Never practiced" : row.partial ? "In progress" : row.mode.covered < row.mode.total ? "Checks remaining" : "Current checks completed"}

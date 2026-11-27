@@ -6,6 +6,8 @@ public sealed record ChangeWikiPracticeItemRequest(
 public sealed record WikiPracticeItemChangeResponse(WikiPageResponse Page, Guid? ReplacementItemId);
 
 /// <summary>Sets the manual studied marker for a single wiki page.</summary>
+public sealed record WikiGoldenRequest(bool IsGolden);
+
 public sealed record WikiStudiedRequest(bool IsStudied);
 
 /// <summary>Updates only a page's practice material, checking the version opened by the editor.</summary>
@@ -336,6 +338,7 @@ public sealed record WikiPageResponse
 {
     /// <summary>Gets whether the user has manually marked this page as studied.</summary>
     public bool IsStudied { get; init; }
+    public bool IsGolden { get; init; }
 
     /// <summary>
     /// Gets the wiki page identifier.
@@ -554,6 +557,7 @@ public sealed record WikiTreeNodeResponse
 {
     /// <summary>Gets whether the user has manually marked this page as studied.</summary>
     public bool IsStudied { get; init; }
+    public bool IsGolden { get; init; }
 
     /// <summary>
     /// Gets the wiki page identifier.

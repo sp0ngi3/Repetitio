@@ -11,6 +11,7 @@ import {
   importWikiPages,
   uploadWikiImage,
   updateWikiPage,
+  setWikiGolden,
   setWikiStudied
 } from "./api";
 import { confirmDelete } from "./confirmDelete";
@@ -30,7 +31,7 @@ import { printableMathStyles } from "./math";
 import { parseWikiBatchImport, parseWikiSourcesJson, parseWikiQuizJson, parseWikiFlashcardJson, wikiLearningContainer } from "./wikiImport";
 import { WikiJsonEditor } from "./WikiJsonEditor";
 import { WikiPracticeEditor } from "./WikiPracticeEditor";
-import { FileJson, ListChecks, Workflow, ListTree, Check, ChevronDown, ChevronRight } from "lucide-react";
+import { FileJson, ListChecks, Workflow, ListTree, Check, Star, ChevronDown, ChevronRight } from "lucide-react";
 import { CompactDisclosure, MobileSheet, useCompactLayout, useTabletLandscape } from "./responsive";
 import "./wikiTree.css";
 import { codeLanguages } from "./codeHighlight";
@@ -312,6 +313,7 @@ export function WikiPage({ focusPageId, focusStudyKind }: {
   const [batchResult, setBatchResult] = useState<string | null>(null);
   const [showImportStructure, setShowImportStructure] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [savingGolden, setSavingGolden] = useState(false);
   const [savingStudiedId, setSavingStudiedId] = useState<string | null>(null);
   const [treeStatus, setTreeStatus] = useState<"loading" | "ready" | "error">("loading");
   const [isListLoading, setIsListLoading] = useState(true);
@@ -322,7 +324,10 @@ export function WikiPage({ focusPageId, focusStudyKind }: {
   const articleRequest = useRef(0);
 
   const totalPages = Math.max(1, Math.ceil(totalCount / wikiPageSize));
-  const nestedTree = useMemo(() => buildNestedTree(treeNodes), [treeNodes]);
+  const goldenByPage = useMemo(() => new Map(studyOverview?.pages.map(page => [page.id, page.isGolden])), [studyOverview]);
+  const nestedTree = useMemo(() => buildNestedTree(treeNodes.map(node => ({
+    ...node, isGolden: goldenByPage.get(node.id) ?? node.isGolden
+  }))), [treeNodes, goldenByPage]);
   const visibleTree = useMemo(() => filterTopicTree(nestedTree, treeSearch), [nestedTree, treeSearch]);
   const descendantIds = useMemo(
     () => editingPageId ? collectDescendantIds(treeNodes, editingPageId) : new Set<string>(),
@@ -466,6 +471,26 @@ export function WikiPage({ focusPageId, focusStudyKind }: {
       setError(requestError instanceof Error ? requestError.message : "Unable to save studied status.");
     } finally {
       setSavingStudiedId(null);
+    }
+  }
+
+  async function toggleGolden() {
+    if (!selectedPage || savingGolden) return;
+    const { id } = selectedPage;
+    setSavingGolden(true);
+    setError(null);
+    try {
+      const status = await setWikiGolden(id, !(goldenByPage.get(id) ?? selectedPage.isGolden));
+      setSelectedPage(current => current?.id === id ? { ...current, ...status } : current);
+      setTreeNodes(current => current.map(node => node.id === id ? { ...node, ...status } : node));
+      setStudyOverview(current => current && {
+        ...current, pages: current.pages.map(page => page.id === id ? { ...page, ...status } : page)
+      });
+      window.dispatchEvent(new Event("wiki-study-updated"));
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Unable to save Golden status.");
+    } finally {
+      setSavingGolden(false);
     }
   }
 
@@ -713,6 +738,8 @@ export function WikiPage({ focusPageId, focusStudyKind }: {
 
         {view === "article" ? (
           <WikiArticle
+            isSavingGolden={savingGolden}
+            onToggleGolden={() => void toggleGolden()}
             isSavingStudied={savingStudiedId !== null}
             onToggleStudied={() => void toggleStudied()}
             key={selectedPage?.id}
@@ -822,6 +849,8 @@ export function WikiPage({ focusPageId, focusStudyKind }: {
 }
 
 function WikiArticle(props: {
+  isSavingGolden: boolean;
+  onToggleGolden: () => void;
   isSavingStudied: boolean;
   onToggleStudied: () => void;
   progress?: WikiStudyPageProgress;
@@ -888,6 +917,13 @@ function WikiArticle(props: {
               Studied
               {props.isSavingStudied ? <small role="status">Saving...</small> : null}
             </label>
+            {props.page.quizQuestions.length || props.page.flashcards.length
+              ? (props.progress?.isGolden ?? props.page.isGolden) && <span className="wiki-golden-badge">★ Golden</span>
+              : <label className="secondary-button compact-button wiki-studied-toggle">
+                  <input type="checkbox" checked={!!(props.progress?.isGolden ?? props.page.isGolden)}
+                    disabled={props.isSavingGolden} onChange={props.onToggleGolden} />
+                  Golden
+                </label>}
             {hasKnowledgeChecks ? (
               <button type="button" className="secondary-button compact-button wiki-study-link" onClick={props.onStudy}>
                 <ActionIcon label="Study builder" />Study builder
@@ -1710,7 +1746,7 @@ function WikiTreeNodeView(props: {
 
   return (
     <li>
-      <div className={`wiki-tree-row${props.selectedPageId === props.node.id ? " active" : ""}${props.node.isStudied ? " studied" : ""}`}>
+      <div className={`wiki-tree-row${props.selectedPageId === props.node.id ? " active" : ""}${props.node.isStudied ? " studied" : ""}${props.node.isGolden ? " golden" : ""}`}>
         {hasChildren ? <button
           aria-label={isExpanded ? "Collapse topic" : "Expand topic"}
           aria-expanded={isExpanded}
@@ -1722,6 +1758,9 @@ function WikiTreeNodeView(props: {
         </button> : <span className="tree-toggle-placeholder" aria-hidden="true" />}
         <button className="tree-node-button" type="button" aria-label={props.node.title} aria-current={props.selectedPageId === props.node.id ? "page" : undefined} onClick={() => props.onSelect(props.node.id)}>
           <span className="wiki-tree-title">{props.node.title}</span>
+          {props.node.isGolden ? <span className="wiki-golden-badge wiki-tree-golden" role="img" aria-label="Golden" title="Golden">
+            <Star size={16} aria-hidden="true" />
+          </span> : null}
           <span className="wiki-tree-studied" role={props.node.isStudied ? "img" : undefined} aria-label={props.node.isStudied ? "Studied" : undefined}
             aria-hidden={!props.node.isStudied || undefined} title={props.node.isStudied ? "Studied" : undefined}>
             {props.node.isStudied ? <Check size={16} strokeWidth={2.5} aria-hidden="true" /> : null}

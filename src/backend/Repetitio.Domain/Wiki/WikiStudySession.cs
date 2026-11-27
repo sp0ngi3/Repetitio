@@ -27,6 +27,7 @@ public sealed class WikiStudyProgress
     public string Kind { get; set; } = "quiz";
     public DateTime LastPracticedAt { get; set; }
     public DateTime? LastCompletedAt { get; set; }
+    public int CompletedRounds { get; set; }
 }
 
 public sealed class WikiStudySettings

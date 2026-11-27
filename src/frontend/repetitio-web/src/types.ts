@@ -1115,6 +1115,7 @@ export interface UpdateNotePageRequest extends CreateNotePageRequest {
 export interface WikiPage {
   /** Whether the user has manually marked this page as studied. */
   isStudied: boolean;
+  isGolden?: boolean;
   reviewEnabled?: boolean;
   reviewIntervalDays?: number | null;
   /** Unique wiki page identifier. */
@@ -1152,6 +1153,7 @@ export interface WikiPage {
 }
 
 export interface WikiStudyModeProgress {
+  completedRounds?: number;
   kind: "quiz" | "flashcard";
   total: number;
   covered: number;
@@ -1162,6 +1164,7 @@ export interface WikiStudyModeProgress {
 }
 
 export interface WikiStudyPageProgress {
+  isGolden?: boolean;
   id: string;
   parentId: string | null;
   title: string;
@@ -1296,6 +1299,7 @@ export interface WikiImage {
 export interface WikiTreeNode {
   /** Whether the user has manually marked this page as studied. */
   isStudied: boolean;
+  isGolden?: boolean;
   /** Unique wiki page identifier. */
   id: string;
   /** Optional parent wiki page identifier. */

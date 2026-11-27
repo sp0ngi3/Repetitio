@@ -34,6 +34,17 @@ html[data-style] .wiki-topic-tree .tree-node-button .wiki-tree-studied {
   color: var(--success);
 }
 html[data-style] .wiki-topic-tree .wiki-tree-row.studied .wiki-tree-studied { background: color-mix(in srgb, var(--success) 12%, transparent); }
+html[data-style] .wiki-topic-tree .wiki-tree-row.golden {
+  background: color-mix(in srgb, var(--surface) 83%, #eab308);
+  border-color: #b5800e;
+}
+html[data-style] .wiki-topic-tree .wiki-tree-row.golden.studied { background: var(--success-soft); }
+html[data-style] .wiki-topic-tree .wiki-tree-row.golden.active { border-left-color: var(--accent); }
+html[data-style] .wiki-topic-tree .wiki-tree-row.golden .tree-node-button { display: grid; grid-template-columns: minmax(0, 1fr) 20px; }
+html[data-style] .wiki-topic-tree .wiki-tree-row.golden.studied .tree-node-button { grid-template-columns: minmax(0, 1fr) 20px 20px; }
+.wiki-tree-row.golden:not(.studied) .wiki-tree-studied { display: none; }
+.wiki-golden-badge { color: var(--text); background: color-mix(in srgb, var(--surface) 70%, #eab308); border: 1px solid #b5800e; border-radius: 4px; padding: 2px 6px; }
+.wiki-tree-golden { display: inline-grid; place-items: center; padding: 1px; }
 html[data-style] .wiki-topic-tree .tree-toggle { display: inline-flex; align-items: center; justify-content: center; width: 100%; padding: 0; }
 html[data-style] .wiki-topic-tree .tree-toggle-placeholder { display: block; width: 100%; }
 .mobile-sheet .wiki-topic-tree { --wiki-tree-toggle-size: 44px; }

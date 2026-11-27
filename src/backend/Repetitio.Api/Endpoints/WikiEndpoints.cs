@@ -43,6 +43,7 @@ public static partial class WikiEndpoints
         group.MapPost("/images", UploadWikiImageAsync).DisableAntiforgery().WithName("UploadWikiImage");
         group.MapPost("/images/remote", ImportRemoteImageAsync);
         group.MapPut("/{id:guid}", UpdateWikiPageAsync).WithName("UpdateWikiPage");
+        group.MapPatch("/{id:guid}/golden", SetWikiGoldenAsync).WithName("SetWikiGolden");
         group.MapPatch("/{id:guid}/studied", SetWikiStudiedAsync).WithName("SetWikiStudied");
         group.MapPut("/{id:guid}/practice", UpdateWikiPracticeAsync).WithName("UpdateWikiPractice");
         group.MapPost("/{id:guid}/practice/{kind}/{itemId:guid}/change", ChangeWikiPracticeItemAsync);
@@ -159,7 +160,8 @@ public static partial class WikiEndpoints
                 Depth = wikiPage.Depth,
                 SortOrder = wikiPage.SortOrder,
                 UpdatedAt = wikiPage.UpdatedAt,
-                IsStudied = wikiPage.IsStudied
+                IsStudied = wikiPage.IsStudied,
+                IsGolden = wikiPage.IsGolden
             })
             .ToArrayAsync();
 
@@ -186,6 +188,18 @@ public static partial class WikiEndpoints
         var childCount = await dbContext.WikiPages.CountAsync(page => page.ParentId == id);
 
         return Results.Ok(ToResponse(wikiPage, childCount));
+    }
+
+    private static async Task<IResult> SetWikiGoldenAsync(
+        RepetitioDbContext dbContext, Guid id, WikiGoldenRequest request)
+    {
+        var updated = await dbContext.WikiPages
+            .Where(page => page.Id == id && !page.QuizQuestions.Any() && !page.Flashcards.Any())
+            .ExecuteUpdateAsync(setters => setters.SetProperty(page => page.IsGolden, request.IsGolden));
+        if (updated != 0) return Results.Ok(request);
+        return await dbContext.WikiPages.AnyAsync(page => page.Id == id)
+            ? Results.Conflict(new { message = "Golden can only be set manually on pages without quizzes or flashcards." })
+            : Results.NotFound();
     }
 
     private static async Task<IResult> SetWikiStudiedAsync(
@@ -1048,6 +1062,7 @@ public static partial class WikiEndpoints
             ContentMarkdown = wikiPage.ContentMarkdown,
             IsArchived = wikiPage.IsArchived,
             IsStudied = wikiPage.IsStudied,
+            IsGolden = wikiPage.IsGolden,
             ChildCount = childCount,
             CreatedAt = wikiPage.CreatedAt,
             UpdatedAt = wikiPage.UpdatedAt,

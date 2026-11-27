@@ -746,6 +746,13 @@ export function updateWikiPage(id: string, request: UpdateWikiPageRequest): Prom
   });
 }
 
+export function setWikiGolden(id: string, isGolden: boolean): Promise<{ isGolden: boolean }> {
+  return requestJson(`/api/wiki/${id}/golden`, {
+    method: "PATCH",
+    body: JSON.stringify({ isGolden })
+  });
+}
+
 /** Updates only the manual studied marker, leaving the article and practice history intact. */
 export function setWikiStudied(id: string, isStudied: boolean): Promise<{ isStudied: boolean }> {
   return requestJson(`/api/wiki/${id}/studied`, {
