@@ -14,6 +14,29 @@ public static class BasicExerciseHarnessCatalog
         return
         [
             .. MatrixExerciseHarnesses.GetAll(),
+            new BasicExerciseHarness("sliding-window-contains-duplicate-ii", """
+        results.Add(RunBool("exactly k apart", true, () => Solution.ContainsNearbyDuplicate([1, 2, 3, 1], 3)));
+        results.Add(RunBool("outside the window", false, () => Solution.ContainsNearbyDuplicate([2, 1, 2], 1)));
+        results.Add(RunBool("zero distance excludes distinct indices", false, () => Solution.ContainsNearbyDuplicate([7, 7], 0)));
+        results.Add(RunBool("later adjacent pair", true, () => Solution.ContainsNearbyDuplicate([1, 2, 1, 1], 1)));
+        results.Add(RunBool("single value", false, () => Solution.ContainsNearbyDuplicate([1], 100000)));
+        results.Add(RunBool("negative duplicate", true, () => Solution.ContainsNearbyDuplicate([-1000000000, -1000000000], 1)));
+"""),
+            new BasicExerciseHarness("two-pointers-valid-palindrome", """
+        results.Add(RunBool("mixed case and punctuation", true, () => Solution.IsPalindrome("Was it a car or a cat I saw?")));
+        results.Add(RunBool("not a palindrome", false, () => Solution.IsPalindrome("tab a cat")));
+        results.Add(RunBool("punctuation only", true, () => Solution.IsPalindrome("?! ")));
+        results.Add(RunBool("digit counts", false, () => Solution.IsPalindrome("0P")));
+        results.Add(RunBool("matching digits", true, () => Solution.IsPalindrome("1, A, a, 1")));
+        results.Add(RunBool("single character", true, () => Solution.IsPalindrome("Z")));
+"""),
+            new BasicExerciseHarness("prefix-sums-build", """
+        results.Add(RunArray("running totals", [2, 1, 5, 8], () => new PrefixSum([2, -1, 4, 3]).Values.ToArray()));
+        results.Add(RunArray("negative totals", [-3, -2, -4], () => new PrefixSum([-3, 1, -2]).Values.ToArray()));
+        results.Add(RunArray("single value", [7], () => new PrefixSum([7]).Values.ToArray()));
+        results.Add(RunArray("empty input", [], () => new PrefixSum([]).Values.ToArray()));
+        results.Add(RunArray("zeroes still occupy positions", [0, 2, 2], () => new PrefixSum([0, 2, 0]).Values.ToArray()));
+"""),
             new BasicExerciseHarness("sliding-window-maximum-sum", """
         results.Add(RunInt("best window in the middle", 9, () => Solution.MaxWindowSum([2, 1, 5, 1, 3, 2], 3)));
         results.Add(RunInt("all negative", -6, () => Solution.MaxWindowSum([-4, -2, -7], 2)));

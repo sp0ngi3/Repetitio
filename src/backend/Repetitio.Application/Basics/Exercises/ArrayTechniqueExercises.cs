@@ -92,6 +92,184 @@ public static class Solution
 }
 """);
 
+    public static BasicExerciseResponse ContainsDuplicateII { get; } = BasicExerciseFactory.Create(
+        "sliding-window-contains-duplicate-ii",
+        "Contains Duplicate II",
+        LearningDifficulty.Easy,
+        "Use a sliding window to find equal values at nearby indices.",
+        "Given an integer array nums and an integer k, return true if two different indices contain the same number and are at most k positions apart.",
+        """
+Input: nums = [1, 2, 3, 1], k = 3
+Output: true
+
+Input: nums = [2, 1, 2], k = 1
+Output: false
+""",
+        """
+- 1 <= nums.Length <= 100000.
+- -1000000000 <= nums[i] <= 1000000000.
+- 0 <= k <= 100000.
+- Aim for O(n) time and O(min(n, k)) extra space for k > 0.
+""",
+        """
+ContainsNearbyDuplicate([1, 2, 3, 1], 3) => true
+ContainsNearbyDuplicate([2, 1, 2], 1) => false
+ContainsNearbyDuplicate([7, 7], 0) => false
+ContainsNearbyDuplicate([1, 2, 1, 1], 1) => true
+""",
+        "Keep the preceding k values in a hash set. Before checking the current value, remove the index that is now farther than k away. A failed insertion means the value already occurs inside the window.",
+        "public static bool ContainsNearbyDuplicate(int[] nums, int k)",
+        ["array", "sliding-window", "hash-set"],
+        """
+public static class Solution
+{
+    public static bool ContainsNearbyDuplicate(int[] nums, int k)
+    {
+        return false;
+    }
+}
+""",
+        """
+public static class Solution
+{
+    public static bool ContainsNearbyDuplicate(int[] nums, int k)
+    {
+        var window = new HashSet<int>();
+        for (int right = 0; right < nums.Length; right++)
+        {
+            if (right > k)
+                window.Remove(nums[right - k - 1]);
+
+            if (!window.Add(nums[right]))
+                return true;
+        }
+
+        return false;
+    }
+}
+""");
+
+    public static BasicExerciseResponse ValidPalindrome { get; } = BasicExerciseFactory.Create(
+        "two-pointers-valid-palindrome",
+        "Valid Palindrome",
+        LearningDifficulty.Easy,
+        "Check a palindrome in place with two pointers.",
+        "Return true if the ASCII letters and digits in s read the same from both ends, ignoring case and every other character.",
+        """
+Input: s = "Was it a car or a cat I saw?"
+Output: true
+
+Input: s = "tab a cat"
+Output: false
+""",
+        """
+- 1 <= s.Length <= 1000.
+- s contains only printable ASCII characters.
+- Aim for O(n) time and O(1) extra space.
+""",
+        """
+IsPalindrome("Was it a car or a cat I saw?") => true
+IsPalindrome("tab a cat") => false
+IsPalindrome("?! ") => true
+IsPalindrome("0P") => false
+""",
+        "Start at opposite ends. Skip punctuation and spaces until both pointers reach letters or digits, compare their lowercase forms, then move inward.",
+        "public static bool IsPalindrome(string s)",
+        ["string", "two-pointers"],
+        """
+public static class Solution
+{
+    public static bool IsPalindrome(string s)
+    {
+        return false;
+    }
+}
+""",
+        """
+public static class Solution
+{
+    public static bool IsPalindrome(string s)
+    {
+        int left = 0;
+        int right = s.Length - 1;
+        while (left < right)
+        {
+            while (left < right && !char.IsLetterOrDigit(s[left]))
+                left++;
+            while (left < right && !char.IsLetterOrDigit(s[right]))
+                right--;
+
+            if (char.ToLowerInvariant(s[left]) != char.ToLowerInvariant(s[right]))
+                return false;
+
+            left++;
+            right--;
+        }
+
+        return true;
+    }
+}
+""");
+
+    public static BasicExerciseResponse BuildPrefixSums { get; } = BasicExerciseFactory.Create(
+        "prefix-sums-build",
+        "Prefix Sums: Build the Prefix List",
+        LearningDifficulty.Easy,
+        "Store the running total at each input index.",
+        "Implement PrefixSum(int[] nums). Build a list of the same length as nums. Its entry at index i is the sum of nums[0] through nums[i], inclusive. The provided Values property exposes the list.",
+        """
+Input: nums = [2, -1, 4, 3]
+Output: [2, 1, 5, 8]
+
+Input: nums = []
+Output: []
+""",
+        """
+- 0 <= nums.Length <= 100000.
+- -10000 <= nums[i] <= 10000.
+- Build the list in O(n) time with O(n) storage.
+""",
+        """
+[2, -1, 4, 3] => [2, 1, 5, 8]
+[-3, 1, -2] => [-3, -2, -4]
+[7] => [7]
+[] => []
+""",
+        "Start with total equal to zero. Add each input value to total and append total to the list. Append once per input value.",
+        "public PrefixSum(int[] nums)",
+        ["array", "prefix-sum"],
+        """
+public class PrefixSum
+{
+    private readonly List<int> prefix = new();
+
+    public PrefixSum(int[] nums)
+    {
+    }
+
+    public IReadOnlyList<int> Values => prefix;
+}
+""",
+        """
+public class PrefixSum
+{
+    private readonly List<int> prefix;
+
+    public PrefixSum(int[] nums)
+    {
+        prefix = new List<int>();
+        int total = 0;
+        foreach (int n in nums)
+        {
+            total += n;
+            prefix.Add(total);
+        }
+    }
+
+    public IReadOnlyList<int> Values => prefix;
+}
+""");
+
     public static BasicExerciseResponse MaximumWindowSum { get; } = BasicExerciseFactory.Create(
         "sliding-window-maximum-sum",
         "Sliding Window: Maximum Sum of K Elements",

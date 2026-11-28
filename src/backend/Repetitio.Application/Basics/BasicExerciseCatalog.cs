@@ -23,7 +23,8 @@ public static class BasicExerciseCatalog
     /// <returns>The matching exercise when found; otherwise, <see langword="null"/>.</returns>
     public static BasicExerciseResponse? GetBySlug(string slug)
     {
-        return Exercises.FirstOrDefault(exercise => exercise.Slug.Equals(slug, StringComparison.OrdinalIgnoreCase));
+        return Exercises.Concat(RetiredExercises)
+            .FirstOrDefault(exercise => exercise.Slug.Equals(slug, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
@@ -32,9 +33,9 @@ public static class BasicExerciseCatalog
     private static readonly BasicExerciseResponse[] Exercises =
     [
         ArrayTechniqueExercises.KadaneMaximumSubarray,
-        ArrayTechniqueExercises.MaximumWindowSum,
-        ArrayTechniqueExercises.MoveZeroes,
-        ArrayTechniqueExercises.RangeSumQueries,
+        ArrayTechniqueExercises.ContainsDuplicateII,
+        ArrayTechniqueExercises.ValidPalindrome,
+        ArrayTechniqueExercises.BuildPrefixSums,
         MatrixExercises.ReadAndUpdate,
         MatrixExercises.RowAndColumnSums,
         MatrixExercises.SwapRowsAndColumns,
@@ -51,7 +52,6 @@ public static class BasicExerciseCatalog
         SortingExercises.MergeSort,
         SortingExercises.QuickSort,
         SortingExercises.BucketSort,
-        SortingExercises.RadixSort,
         BinarySearchExercises.SearchSortedArray,
         BinarySearchExercises.SearchBinarySearchTreeNode,
         BinarySearchExercises.InsertBinarySearchTreeNode,
@@ -61,5 +61,14 @@ public static class BasicExerciseCatalog
         BinaryTreeTraversalExercises.PreOrderTraversal,
         BinaryTreeTraversalExercises.PostOrderTraversal,
         BinaryTreeTraversalExercises.BreadthFirstSearchTraversal
+    ];
+
+    // Keep the original slugs and definitions available for existing practice records.
+    private static readonly BasicExerciseResponse[] RetiredExercises =
+    [
+        ArrayTechniqueExercises.MaximumWindowSum,
+        ArrayTechniqueExercises.MoveZeroes,
+        ArrayTechniqueExercises.RangeSumQueries,
+        SortingExercises.RadixSort
     ];
 }

@@ -68,9 +68,9 @@ public static class BasicExerciseEndpoints
 
         var learningItemId = GetLearningItemId(exercise);
         var item = await BasicLearningItemQuery(dbContext)
-            .FirstAsync(learningItem => learningItem.Id == learningItemId);
+            .FirstOrDefaultAsync(learningItem => learningItem.Id == learningItemId);
 
-        return Results.Ok(ToProgressResponse(exercise, item));
+        return item is null ? Results.NotFound() : Results.Ok(ToProgressResponse(exercise, item));
     }
 
     /// <summary>

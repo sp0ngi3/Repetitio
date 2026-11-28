@@ -44,14 +44,20 @@ public sealed class BasicExerciseCatalogTests
         Assert.Contains("reverse-linked-list", slugs);
         Assert.DoesNotContain("two-pointers-two-sum-sorted", slugs);
         Assert.Contains("kadane-maximum-subarray", slugs);
-        Assert.Contains("sliding-window-maximum-sum", slugs);
-        Assert.Contains("two-pointers-move-zeroes", slugs);
+        Assert.Contains("sliding-window-contains-duplicate-ii", slugs);
+        Assert.Contains("two-pointers-valid-palindrome", slugs);
+        Assert.Contains("prefix-sums-build", slugs);
+        Assert.DoesNotContain("sliding-window-maximum-sum", slugs);
+        Assert.NotNull(BasicExerciseCatalog.GetBySlug("sliding-window-maximum-sum"));
+        Assert.DoesNotContain("two-pointers-move-zeroes", slugs);
+        Assert.NotNull(BasicExerciseCatalog.GetBySlug("two-pointers-move-zeroes"));
         Assert.Contains("matrix-read-and-update", slugs);
         Assert.Contains("matrix-row-and-column-sums", slugs);
         Assert.Contains("matrix-swap-rows-and-columns", slugs);
         Assert.Contains("matrix-staircase-search", slugs);
         Assert.DoesNotContain("kadane-max-subarray-range", slugs);
-        Assert.Contains("prefix-sums-batch-range-queries", slugs);
+        Assert.DoesNotContain("prefix-sums-batch-range-queries", slugs);
+        Assert.NotNull(BasicExerciseCatalog.GetBySlug("prefix-sums-batch-range-queries"));
         Assert.DoesNotContain("prefix-sum-range-query", slugs);
         Assert.DoesNotContain("prefix-sum-pivot-index", slugs);
         Assert.DoesNotContain("sliding-window-max-average", slugs);
@@ -69,7 +75,8 @@ public sealed class BasicExerciseCatalogTests
         Assert.Contains("merge-sort", slugs);
         Assert.Contains("quick-sort", slugs);
         Assert.Contains("bucket-sort", slugs);
-        Assert.Contains("radix-sort", slugs);
+        Assert.DoesNotContain("radix-sort", slugs);
+        Assert.NotNull(BasicExerciseCatalog.GetBySlug("radix-sort"));
         Assert.DoesNotContain("sorting-algorithms", slugs);
         Assert.Contains("binary-search-sorted-array", slugs);
         Assert.Contains("binary-search-tree-search-node", slugs);
@@ -93,7 +100,7 @@ public sealed class BasicExerciseCatalogTests
             .Where(exercise => exercise.Tags.Contains("sorting", StringComparer.Ordinal))
             .ToArray();
 
-        Assert.Equal(5, sortingExercises.Length);
+        Assert.Equal(4, sortingExercises.Length);
         Assert.All(sortingExercises, exercise =>
             Assert.Equal("public static int[] Sort(int[] nums)", exercise.FunctionSignature));
     }

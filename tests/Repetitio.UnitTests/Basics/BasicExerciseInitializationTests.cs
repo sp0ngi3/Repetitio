@@ -19,7 +19,9 @@ public sealed class BasicExerciseInitializationTests
         Directory.CreateDirectory(root);
         var options = new DbContextOptionsBuilder<RepetitioDbContext>()
             .UseSqlite($"Data Source={Path.Combine(root, "test.db")};Pooling=False").Options;
-        var oldId = BasicExerciseIds.CreateLearningItemId("reverse-linked-list");
+        const string oldSlug = "two-pointers-move-zeroes";
+        var oldExercise = BasicExerciseCatalog.GetBySlug(oldSlug)!;
+        var oldId = BasicExerciseIds.CreateLearningItemId(oldSlug);
         var sessionId = Guid.NewGuid();
         var practicedAt = new DateTime(2026, 10, 1, 12, 0, 0, DateTimeKind.Utc);
         var reviewAt = practicedAt.AddDays(30);
@@ -30,8 +32,8 @@ public sealed class BasicExerciseInitializationTests
                 await db.Database.MigrateAsync();
                 if (existingCatalog)
                 {
-                    // Model a backup made before the matrix catalog existed.
-                    foreach (var exercise in BasicExerciseCatalog.GetAll().Where(item => !item.Tags.Contains("matrix")))
+                    // Model an existing database containing a retired exercise and its practice history.
+                    foreach (var exercise in BasicExerciseCatalog.GetAll().Where(item => !item.Tags.Contains("matrix")).Append(oldExercise))
                     {
                         db.LearningItems.Add(new LearningItem
                         {
@@ -63,7 +65,7 @@ public sealed class BasicExerciseInitializationTests
             }));
 
             await using var check = new RepetitioDbContext(options);
-            Assert.Equal(BasicExerciseCatalog.GetAll().Count, await check.LearningItems.CountAsync());
+            Assert.Equal(BasicExerciseCatalog.GetAll().Count + (existingCatalog ? 1 : 0), await check.LearningItems.CountAsync());
             Assert.Equal(await check.Tags.CountAsync(), await check.Tags.Select(tag => tag.Name).Distinct().CountAsync());
             var matrices = BasicExerciseCatalog.GetAll().Where(item => item.Tags.Contains("matrix"));
             foreach (var exercise in matrices)
@@ -85,6 +87,12 @@ public sealed class BasicExerciseInitializationTests
                 Assert.Equal(sessionId, saved.Id);
                 Assert.Equal("Keep my history", saved.Notes);
                 Assert.Equal("// keep my saved code", saved.SourceCode);
+
+                var getExercise = typeof(BasicExerciseEndpoints).GetMethod("GetBasicExerciseAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
+                var result = await (Task<Microsoft.AspNetCore.Http.IResult>)getExercise.Invoke(null, [check, oldSlug])!;
+                var response = Assert.IsType<BasicExerciseProgressResponse>(((Microsoft.AspNetCore.Http.IValueHttpResult)result).Value);
+                Assert.Equal(oldId, response.LearningItemId);
+                Assert.Equal(1, response.TotalAttempts);
             }
         }
         finally
