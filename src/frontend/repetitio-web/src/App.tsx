@@ -453,7 +453,7 @@ function OverviewPage(props: OverviewPageProps) {
           <div className="count-strip" aria-label="Learning item counts by type">
             <span>Basics {props.groupedCounts.Basics}</span>
             <span>DSA {props.groupedCounts.Dsa}</span>
-            <span>System Design {props.groupedCounts.SystemDesign}</span>
+            <span>Problems {props.groupedCounts.SystemDesign}</span>
             <span>Flashcards {props.groupedCounts.Flashcard}</span>
           </div>
         </div>
@@ -577,7 +577,7 @@ function SettingsPage(props: SettingsPageProps) {
  * @returns Human-readable item type.
  */
 function formatType(type: LearningItemType) {
-  return type === "Dsa" ? "DSA" : type === "SystemDesign" ? "System Design" : type === "Flashcard" ? "Flashcard" : "Basics";
+  return type === "Dsa" ? "DSA" : type === "SystemDesign" ? "Problem" : type === "Flashcard" ? "Flashcard" : "Basics";
 }
 
 /**

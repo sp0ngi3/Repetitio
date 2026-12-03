@@ -1,5 +1,5 @@
 import { ActionIcon } from "./ActionIcon";
-import { FormEvent, ReactNode, useEffect, useMemo, useState } from "react";
+import { FormEvent, lazy, ReactNode, Suspense, useEffect, useMemo, useState } from "react";
 import {
   AttemptScorecard,
   AttemptScorecardSummary,
@@ -31,12 +31,12 @@ import type {
 } from "./types";
 
 /**
- * Difficulty choices rendered by System Design filters and forms.
+ * Difficulty choices rendered by Problem filters and forms.
  */
 const difficulties: LearningDifficulty[] = ["Unknown", "Easy", "Medium", "Hard"];
 
 /**
- * Status choices rendered by System Design filters and forms.
+ * Status choices rendered by Problem filters and forms.
  */
 const statuses: LearningItemStatus[] = ["NotStarted", "InProgress", "Completed", "Mastered"];
 
@@ -48,6 +48,14 @@ const outcomes: PracticeOutcome[] = ["Completed", "Passed", "Partial", "Failed"]
 /**
  * System Design page view modes.
  */
+const ProblemMarkdownContent = lazy(() => import("./WikiMarkdownContent").then(module => ({ default: module.WikiMarkdownContent })));
+
+function ProblemMarkdown({ source }: { source: string }) {
+  return <Suspense fallback={<p role="status">Loading preview…</p>}>
+    <ProblemMarkdownContent source={source} interactive={false} />
+  </Suspense>;
+}
+
 type SystemDesignView = "dashboard" | "new" | "detail";
 
 /**
@@ -62,6 +70,8 @@ interface SystemDesignFilters {
   difficulty: LearningDifficulty | "";
   /** Last practice sort preference. */
   lastPracticedSort: LastPracticedSort;
+  tag: string;
+  sortByTag: boolean;
 }
 
 /**
@@ -82,6 +92,7 @@ interface SystemDesignProblemForm {
   description: string;
   /** Complete System Design document in markdown. */
   designMarkdown: string;
+  sampleSolutionMarkdown: string;
   /** Latest reflection notes in markdown. */
   reflectionMarkdown: string;
   /** What helped solve or explain the design. */
@@ -129,6 +140,7 @@ const emptyProblemForm: SystemDesignProblemForm = {
   tagsText: "",
   description: "",
   designMarkdown: "",
+  sampleSolutionMarkdown: "",
   reflectionMarkdown: "",
   whatHelped: "",
   whatWasDifficult: "",
@@ -174,7 +186,9 @@ export function SystemDesignPage({
     search: "",
     status: "",
     difficulty: "",
-    lastPracticedSort: "never-first"
+    lastPracticedSort: "never-first",
+    tag: "",
+    sortByTag: false
   });
   const [template, setTemplate] = useState<SystemDesignProblemTemplate | null>(null);
   const [problemForm, setProblemForm] = useState<SystemDesignProblemForm>(emptyProblemForm);
@@ -200,10 +214,6 @@ export function SystemDesignPage({
       const nextProblems = await getSystemDesignProblems(filters);
       setProblems(nextProblems);
 
-      if (selectedProblemId && !nextProblems.some((problem) => problem.id === selectedProblemId)) {
-        setSelectedProblemId(null);
-        setView("dashboard");
-      }
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to load System Design problems.");
     } finally {
@@ -248,7 +258,7 @@ export function SystemDesignPage({
    */
   function openNewProblem() {
     setSelectedProblemId(null);
-    setProblemForm(createProblemFormFromTemplate(template));
+    setProblemForm(emptyProblemForm);
     setAttemptForm(createEmptyAttemptForm(reviewSchedulePreset));
     setView("new");
     setError(null);
@@ -271,6 +281,7 @@ export function SystemDesignPage({
    * Returns to the System Design dashboard.
    */
   function returnToDashboard() {
+    void loadProblems();
     setView("dashboard");
     setSelectedProblemId(null);
     setError(null);
@@ -323,9 +334,9 @@ export function SystemDesignPage({
 
     try {
       const savedProblem = await createSystemDesignProblem(toCreateProblemRequest(problemForm));
-      await loadProblems();
-      await onChanged?.();
+      setProblems(current => [savedProblem, ...current.filter(problem => problem.id !== savedProblem.id)]);
       openProblem(savedProblem);
+      await onChanged?.();
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to create System Design problem.");
     } finally {
@@ -349,9 +360,9 @@ export function SystemDesignPage({
         selectedProblem.id,
         toUpdateProblemRequest(problemForm, selectedProblem)
       );
-      await loadProblems();
+      setProblems(current => current.map(problem => problem.id === updatedProblem.id ? updatedProblem : problem));
+      setProblemForm(createProblemFormFromProblem(updatedProblem));
       await onChanged?.();
-      openProblem(updatedProblem);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to save System Design problem.");
     } finally {
@@ -437,6 +448,12 @@ export function SystemDesignPage({
           onBack={returnToDashboard}
           onChange={updateProblemForm}
           onSubmit={handleCreateProblem}
+          onUseTemplate={template && !problemForm.designMarkdown.trim()
+            ? () => setProblemForm(current => ({
+                ...current,
+                designMarkdown: createDesignMarkdownFromTemplate(template)
+              }))
+            : undefined}
         />
       ) : null}
 
@@ -485,16 +502,32 @@ interface SystemDesignDashboardProps {
  * @returns The System Design dashboard.
  */
 function SystemDesignDashboard(props: SystemDesignDashboardProps) {
-  const sortedProblems = useMemo(
-    () => sortByLastPracticed(props.problems, props.filters.lastPracticedSort),
-    [props.filters.lastPracticedSort, props.problems]
-  );
+  const [peekId, setPeekId] = useState<string | null>(null);
+  const tags = useMemo(() => [...new Set(props.problems.flatMap(problem => problem.tags))]
+    .sort((a, b) => a.localeCompare(b)), [props.problems]);
+  const sortedProblems = useMemo(() => {
+    const { tag, sortByTag, lastPracticedSort } = props.filters;
+    const problems = sortByLastPracticed(
+      props.problems.filter(problem => !tag || problem.tags.includes(tag)),
+      lastPracticedSort
+    );
+    if (!sortByTag) return problems;
+    const firstTag = (problem: SystemDesignProblem) => problem.tags.reduce<string | undefined>(
+      (first, tag) => !first || tag.localeCompare(first) < 0 ? tag : first, undefined
+    );
+    const firstTags = new Map(problems.map(problem => [problem.id, firstTag(problem)]));
+    return problems.sort((a, b) => {
+      const first = firstTags.get(a.id);
+      const second = firstTags.get(b.id);
+      return first && second ? first.localeCompare(second) : Number(!first) - Number(!second);
+    });
+  }, [props.filters, props.problems]);
 
   return (
     <>
       <div className="section-heading">
         <div>
-          <p className="eyebrow">System Design dashboard</p>
+          <p className="eyebrow">Interview practice</p>
           <h2 id="system-design-title">Problems</h2>
         </div>
         <button className="secondary-button" type="button" onClick={props.onAdd}>
@@ -502,7 +535,7 @@ function SystemDesignDashboard(props: SystemDesignDashboardProps) {
         </button>
       </div>
 
-      <div className="panel tracker-toolbar" aria-label="System Design filters">
+      <div className="panel tracker-toolbar problems-toolbar" aria-label="Problem filters">
         <label>
           Search
           <input
@@ -547,24 +580,33 @@ function SystemDesignDashboard(props: SystemDesignDashboardProps) {
         </label>
 
         <label>
-          Last practiced
-          <select
-            value={props.filters.lastPracticedSort}
-            onChange={(event) =>
-              props.onFiltersChange({ ...props.filters, lastPracticedSort: event.target.value as LastPracticedSort })
-            }
-          >
+          Hashtag
+          <select value={props.filters.tag} onChange={event => props.onFiltersChange({ ...props.filters, tag: event.target.value })}>
+            <option value="">All tags</option>
+            {props.filters.tag && !tags.includes(props.filters.tag) ? <option value={props.filters.tag}>#{props.filters.tag}</option> : null}
+            {tags.map(tag => <option key={tag} value={tag}>#{tag}</option>)}
+          </select>
+        </label>
+        <label>
+          Sort by
+          <select value={props.filters.sortByTag ? "tag" : props.filters.lastPracticedSort}
+            onChange={event => {
+              const value = event.target.value;
+              props.onFiltersChange(value === "tag" ? { ...props.filters, sortByTag: true }
+                : { ...props.filters, sortByTag: false, lastPracticedSort: value as LastPracticedSort });
+            }}>
+            <option value="tag">Hashtag A–Z</option>
             <option value="never-first">Never practiced first</option>
-            <option value="oldest">Oldest first</option>
-            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest practice first</option>
+            <option value="newest">Newest practice first</option>
           </select>
         </label>
       </div>
 
-      <section className="panel data-panel" aria-label="System Design problem records">
+      <section className="panel data-panel" aria-label="Problem records">
         {props.isLoading ? (
-          <p className="empty-state">Loading System Design problems...</p>
-        ) : props.problems.length ? (
+          <p className="empty-state">Loading problems...</p>
+        ) : sortedProblems.length ? (
           <div className="record-table system-design-table">
             <div className="record-header">
               <span>Problem</span>
@@ -580,7 +622,8 @@ function SystemDesignDashboard(props: SystemDesignDashboardProps) {
               const nextReviewClass = getReviewDueClass(problem.nextReviewAt, problem.lastPracticedAt);
 
               return (
-                <button className="record-row" type="button" key={problem.id} onClick={() => props.onOpen(problem)}>
+                <div className="problem-record" key={problem.id}>
+                <button className="record-row" type="button" onClick={() => props.onOpen(problem)}>
                   <span>
                     <strong>{problem.title}</strong>
                     <small>{problem.source || "Personal"}</small>
@@ -594,11 +637,22 @@ function SystemDesignDashboard(props: SystemDesignDashboardProps) {
                   <span>{problem.difficulty}</span>
                   <span>{problem.totalAttempts}</span>
                 </button>
+                <button className="secondary-button compact-button problem-peek-button" type="button"
+                  aria-expanded={peekId === problem.id} aria-label={`Peek at ${problem.title}`}
+                  onClick={() => setPeekId(current => current === problem.id ? null : problem.id)}>Peek</button>
+                {peekId === problem.id ? <div className="problem-peek wiki-article">
+                  <h3>Statement</h3>
+                  <ProblemMarkdown source={createDesignMarkdownFromProblem(problem) || problem.description || "No statement yet."} />
+                  <h3>Sample solution</h3>
+                  <ProblemMarkdown source={problem.sampleSolutionMarkdown || "No sample solution yet."} />
+                  <button className="secondary-button compact-button" type="button" onClick={() => props.onOpen(problem)}>Edit problem</button>
+                </div> : null}
+                </div>
               );
             })}
           </div>
         ) : (
-          <p className="empty-state">No System Design problems yet.</p>
+          <p className="empty-state">No problems match this view.</p>
         )}
       </section>
     </>
@@ -621,6 +675,7 @@ interface SystemDesignCreatePageProps {
   onChange: <K extends keyof SystemDesignProblemForm>(key: K, value: SystemDesignProblemForm[K]) => void;
   /** Handles problem creation. */
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  onUseTemplate?: () => void;
 }
 
 /**
@@ -632,10 +687,13 @@ interface SystemDesignCreatePageProps {
 function SystemDesignCreatePage(props: SystemDesignCreatePageProps) {
   return (
     <>
-      <PageBackHeader eyebrow="New System Design problem" title="Add problem" onBack={props.onBack} />
+      <PageBackHeader eyebrow="New practice problem" title="Add problem" onBack={props.onBack} />
       {props.error ? <p className="error-banner">{props.error}</p> : null}
       <form className="system-design-layout" onSubmit={props.onSubmit}>
-        <SystemDesignEditorPanel form={props.form} onChange={props.onChange} />
+        <SystemDesignEditorPanel form={props.form} onChange={props.onChange}>
+          {props.onUseTemplate ? <button className="secondary-button compact-button" type="button"
+            onClick={props.onUseTemplate}>Use system design template</button> : null}
+        </SystemDesignEditorPanel>
         <aside className="panel solve-panel">
           <div className="panel-heading">
             <div>
@@ -692,13 +750,13 @@ interface SystemDesignDetailPageProps {
 function SystemDesignDetailPage(props: SystemDesignDetailPageProps) {
   return (
     <>
-      <PageBackHeader eyebrow="System Design problem" title={props.problem.title} onBack={props.onBack} />
+      <PageBackHeader eyebrow="Practice problem" title={props.problem.title} onBack={props.onBack} />
       {props.error ? <p className="error-banner">{props.error}</p> : null}
       <div className="system-design-layout">
         <SystemDesignEditorPanel form={props.form} onChange={props.onChange} showExternalUrlTools showTagsEditor>
           <div className="editor-actions">
             <button className="secondary-button" type="button" onClick={props.onSave} disabled={props.isSaving}>
-              <ActionIcon label="Save design" />Save design
+              <ActionIcon label="Save problem" />Save problem
             </button>
             <button className="danger-button" type="button" onClick={props.onDelete} disabled={props.isSaving}>
               <ActionIcon label="Delete" />Delete
@@ -710,7 +768,7 @@ function SystemDesignDetailPage(props: SystemDesignDetailPageProps) {
           <div className="panel-heading">
             <div>
               <p className="eyebrow">Progress</p>
-              <h3>Attempt design</h3>
+              <h3>Practice attempt</h3>
             </div>
           </div>
 
@@ -893,11 +951,11 @@ interface SystemDesignEditorPanelProps {
  */
 function SystemDesignEditorPanel(props: SystemDesignEditorPanelProps) {
   return (
-    <section className="panel problem-panel" aria-label="System Design editor">
+    <section className="panel problem-panel" aria-label="Problem editor">
       <div className="panel-heading">
         <div>
-          <p className="eyebrow">Design workspace</p>
-          <h3>{props.form.title || "Untitled design problem"}</h3>
+          <p className="eyebrow">Problem workspace</p>
+          <h3>{props.form.title || "Untitled problem"}</h3>
         </div>
         {props.children}
       </div>
@@ -907,7 +965,7 @@ function SystemDesignEditorPanel(props: SystemDesignEditorPanelProps) {
         <input
           value={props.form.title}
           onChange={(event) => props.onChange("title", event.target.value)}
-          placeholder="Design a URL shortener"
+          placeholder="e.g. Explain Bayes’ theorem"
         />
       </label>
 
@@ -924,7 +982,7 @@ function SystemDesignEditorPanel(props: SystemDesignEditorPanelProps) {
           <input
             value={props.form.tagsText}
             onChange={(event) => props.onChange("tagsText", event.target.value)}
-            placeholder="caching, queues, consistency"
+            placeholder="behavioral, statistics, probability"
           />
         </label>
       ) : null}
@@ -933,9 +991,18 @@ function SystemDesignEditorPanel(props: SystemDesignEditorPanelProps) {
         label="Statement"
         value={props.form.designMarkdown}
         onChange={(value) => props.onChange("designMarkdown", value)}
-        placeholder="Problem, scope, requirements, constraints, and target design areas."
+        placeholder="Question, context, examples, or constraints."
         variant="document"
       />
+      <details className="problem-solution">
+        <summary>Sample solution</summary>
+        {props.form.sampleSolutionMarkdown.trim() ? <div className="wiki-article">
+          <ProblemMarkdown source={props.form.sampleSolutionMarkdown} />
+        </div> : null}
+        <MarkdownEditor label="Edit sample solution" value={props.form.sampleSolutionMarkdown}
+          onChange={value => props.onChange("sampleSolutionMarkdown", value)}
+          placeholder="Write an example answer or worked solution in Markdown." />
+      </details>
     </section>
   );
 }
@@ -1035,7 +1102,7 @@ function SystemDesignMetadataFields(props: SystemDesignMetadataFieldsProps) {
         <input
           value={props.form.tagsText}
           onChange={(event) => props.onChange("tagsText", event.target.value)}
-          placeholder="caching, queues, consistency"
+          placeholder="behavioral, statistics, probability"
         />
       </label>
 
@@ -1293,20 +1360,6 @@ function formatMarkdownSection(title: string, value?: string | null) {
 }
 
 /**
- * Creates a new System Design problem form from the default template.
- *
- * @param template - Optional default System Design template.
- * @returns Editable System Design problem form.
- */
-function createProblemFormFromTemplate(template: SystemDesignProblemTemplate | null): SystemDesignProblemForm {
-  return {
-    ...emptyProblemForm,
-    designMarkdown: createDesignMarkdownFromTemplate(template),
-    reflectionMarkdown: template?.reflectionMarkdown ?? ""
-  };
-}
-
-/**
  * Creates a problem form from an existing System Design problem.
  *
  * @param problem - Existing System Design problem.
@@ -1320,7 +1373,8 @@ function createProblemFormFromProblem(problem: SystemDesignProblem): SystemDesig
     difficulty: problem.difficulty,
     tagsText: problem.tags.join(", "),
     description: problem.description ?? "",
-    designMarkdown: createDesignMarkdownFromProblem(problem),
+    designMarkdown: problem.promptMarkdown ?? "",
+    sampleSolutionMarkdown: problem.sampleSolutionMarkdown ?? "",
     reflectionMarkdown: problem.reflectionMarkdown ?? "",
     whatHelped: problem.whatHelped ?? "",
     whatWasDifficult: problem.whatWasDifficult ?? "",
@@ -1343,6 +1397,7 @@ function toCreateProblemRequest(form: SystemDesignProblemForm): CreateSystemDesi
     difficulty: form.difficulty,
     tags: parseTags(form.tagsText),
     promptMarkdown: form.designMarkdown.trim(),
+    sampleSolutionMarkdown: form.sampleSolutionMarkdown.trim(),
     functionalRequirementsMarkdown: "",
     nonFunctionalRequirementsMarkdown: "",
     constraintsMarkdown: "",
@@ -1372,6 +1427,15 @@ function toUpdateProblemRequest(
 ): UpdateSystemDesignProblemRequest {
   return {
     ...toCreateProblemRequest(form),
+    functionalRequirementsMarkdown: problem.functionalRequirementsMarkdown ?? undefined,
+    nonFunctionalRequirementsMarkdown: problem.nonFunctionalRequirementsMarkdown ?? undefined,
+    constraintsMarkdown: problem.constraintsMarkdown ?? undefined,
+    capacityEstimatesMarkdown: problem.capacityEstimatesMarkdown ?? undefined,
+    apiDesignMarkdown: problem.apiDesignMarkdown ?? undefined,
+    dataModelMarkdown: problem.dataModelMarkdown ?? undefined,
+    architectureMarkdown: problem.architectureMarkdown ?? undefined,
+    scalingStrategyMarkdown: problem.scalingStrategyMarkdown ?? undefined,
+    tradeoffsMarkdown: problem.tradeoffsMarkdown ?? undefined,
     status: problem.status,
     confidence: problem.confidence
   };

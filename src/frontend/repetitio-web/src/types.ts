@@ -647,6 +647,7 @@ export interface CreateSystemDesignProblemRequest {
   tags: string[];
   /** Markdown prompt or scenario. */
   promptMarkdown?: string;
+  sampleSolutionMarkdown?: string;
   /** Functional requirements in markdown. */
   functionalRequirementsMarkdown?: string;
   /** Non-functional requirements in markdown. */
@@ -717,6 +718,7 @@ export interface SystemDesignProblem {
   tags: string[];
   /** Markdown prompt or scenario. */
   promptMarkdown?: string | null;
+  sampleSolutionMarkdown?: string | null;
   /** Functional requirements in markdown. */
   functionalRequirementsMarkdown?: string | null;
   /** Non-functional requirements in markdown. */

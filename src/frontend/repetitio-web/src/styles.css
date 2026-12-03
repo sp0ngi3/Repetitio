@@ -617,6 +617,12 @@ textarea {
     minmax(78px, 0.35fr);
 }
 
+.problems-toolbar { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.problem-record { position: relative; }
+.problem-record .record-row { padding-inline-end: 70px; }
+.problem-peek-button { position: absolute; inset-inline-end: 8px; top: 8px; }
+.problem-peek, .problem-solution { padding: 12px; overflow-wrap: anywhere; }
+.problem-solution summary { cursor: pointer; margin-block-end: 8px; }
 .system-design-table .record-header,
 .system-design-table .record-row {
   grid-template-columns:

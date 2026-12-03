@@ -1144,11 +1144,11 @@ describe("App", () => {
   it("renders the dedicated System Design dashboard", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: "System Design" }));
+    fireEvent.click(screen.getByRole("button", { name: "Problems" }));
 
     expect(await screen.findByRole("heading", { name: "Problems" })).toBeInTheDocument();
     expect(await screen.findByText("Design a Rate Limiter")).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Last practiced" })).toHaveValue("never-first");
+    expect(screen.getByRole("combobox", { name: "Sort by" })).toHaveValue("never-first");
     expect(screen.getByRole("button", { name: "Add problem" })).toBeInTheDocument();
   });
 
@@ -1158,11 +1158,11 @@ describe("App", () => {
   it("opens the System Design add problem page", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: "System Design" }));
+    fireEvent.click(screen.getByRole("button", { name: "Problems" }));
     fireEvent.click(await screen.findByRole("button", { name: "Add problem" }));
 
     expect(await screen.findByRole("heading", { name: "Add problem" })).toBeInTheDocument();
-    expect(screen.getByText("Statement")).toBeInTheDocument();
+    expect(screen.getByLabelText("Statement")).toHaveValue("");
     expect(screen.queryByLabelText("Markdown preview")).not.toBeInTheDocument();
   });
 
@@ -1172,10 +1172,10 @@ describe("App", () => {
   it("opens System Design detail with reflection and previous attempts", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: "System Design" }));
+    fireEvent.click(screen.getByRole("button", { name: "Problems" }));
     fireEvent.click(await screen.findByText("Design a Rate Limiter"));
 
-    expect(await screen.findByRole("heading", { name: "Attempt design" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Practice attempt" })).toBeInTheDocument();
     expect(screen.getByLabelText("Prompt")).toHaveValue("");
     expect(screen.getByLabelText("Reflection")).toHaveValue("");
     expect(screen.getByText("History")).toBeInTheDocument();
@@ -1190,18 +1190,41 @@ describe("App", () => {
     expect(screen.getByLabelText("Prompt")).toHaveValue("Design a distributed rate limiter for user API requests.");
   });
 
-  /**
-   * Verifies that System Design tags can be edited from the detail page.
-   */
+  it("filters and sorts problems by hashtag and peeks at the saved Markdown answer", async () => {
+    const [existing] = systemDesignProblems;
+    vi.mocked(getSystemDesignProblems).mockResolvedValue([
+      { ...existing, tags: ["z-systems"], sampleSolutionMarkdown: "**Use a token bucket.**" },
+      { ...existing, id: "probability-1", title: "Bayes theorem", tags: ["probability"] }
+    ]);
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Problems" }));
+    const peek = await screen.findByRole("button", { name: "Peek at Design a Rate Limiter" });
+    expect(screen.queryByText("Use a token bucket.")).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Sort by" }), { target: { value: "tag" } });
+    expect(screen.getAllByRole("button", { name: /^Peek at/ })[0]).toHaveAccessibleName("Peek at Bayes theorem");
+    fireEvent.change(screen.getByRole("combobox", { name: "Hashtag" }), { target: { value: "z-systems" } });
+    expect(screen.queryByText("Bayes theorem")).not.toBeInTheDocument();
+    fireEvent.click(peek);
+    expect((await screen.findByText("Use a token bucket.")).tagName).toBe("STRONG");
+    fireEvent.click(screen.getByRole("button", { name: "Edit problem" }));
+    fireEvent.click(screen.getByText("Sample solution", { selector: "summary" }));
+    fireEvent.change(screen.getByLabelText("Edit sample solution"), { target: { value: "Use a sliding log." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save problem" }));
+    await waitFor(() => expect(updateSystemDesignProblem).toHaveBeenLastCalledWith(
+      existing.id, expect.objectContaining({ sampleSolutionMarkdown: "Use a sliding log." })
+    ));
+  });
+
   it("edits System Design tags from the detail page", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: "System Design" }));
+    fireEvent.click(screen.getByRole("button", { name: "Problems" }));
     fireEvent.click(await screen.findByText("Design a Rate Limiter"));
 
     const tagsInput = await screen.findByLabelText("Tags");
     fireEvent.change(tagsInput, { target: { value: "redis, consistency, queues" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save design" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save problem" }));
 
     await waitFor(() => {
       expect(updateSystemDesignProblem).toHaveBeenLastCalledWith(

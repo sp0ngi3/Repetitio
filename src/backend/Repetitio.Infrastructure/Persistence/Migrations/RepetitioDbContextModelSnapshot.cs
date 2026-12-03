@@ -488,6 +488,9 @@ namespace Repetitio.Infrastructure.Persistence.Migrations
                         .HasMaxLength(12000)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("SampleSolutionMarkdown")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ScalingStrategyMarkdown")
                         .HasMaxLength(12000)
                         .HasColumnType("TEXT");

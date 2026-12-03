@@ -6,7 +6,7 @@ export type AppPage = "overview" | "dsa" | "system-design" | "basics" | "flashca
 export const appPages = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "dsa", label: "DSA", icon: Code2 },
-  { id: "system-design", label: "System Design", icon: Network },
+  { id: "system-design", label: "Problems", icon: Network },
   { id: "basics", label: "Basics", icon: Braces },
   { id: "flashcards", label: "Flashcards", icon: Layers },
   { id: "wiki", label: "Wiki", icon: BookOpen },

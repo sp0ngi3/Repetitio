@@ -132,6 +132,7 @@ public static class SystemDesignEndpoints
             Source = TrimOptional(request.Source),
             ExternalUrl = TrimOptional(request.ExternalUrl),
             PromptMarkdown = TrimOptional(request.PromptMarkdown),
+            SampleSolutionMarkdown = TrimOptional(request.SampleSolutionMarkdown),
             FunctionalRequirementsMarkdown = TrimOptional(request.FunctionalRequirementsMarkdown),
             NonFunctionalRequirementsMarkdown = TrimOptional(request.NonFunctionalRequirementsMarkdown),
             ConstraintsMarkdown = TrimOptional(request.ConstraintsMarkdown),
@@ -203,6 +204,8 @@ public static class SystemDesignEndpoints
         problem.Source = TrimOptional(request.Source);
         problem.ExternalUrl = TrimOptional(request.ExternalUrl);
         problem.PromptMarkdown = TrimOptional(request.PromptMarkdown);
+        if (request.SampleSolutionMarkdown is not null)
+            problem.SampleSolutionMarkdown = TrimOptional(request.SampleSolutionMarkdown);
         problem.FunctionalRequirementsMarkdown = TrimOptional(request.FunctionalRequirementsMarkdown);
         problem.NonFunctionalRequirementsMarkdown = TrimOptional(request.NonFunctionalRequirementsMarkdown);
         problem.ConstraintsMarkdown = TrimOptional(request.ConstraintsMarkdown);
@@ -316,6 +319,7 @@ public static class SystemDesignEndpoints
             ExternalUrl = problem.ExternalUrl,
             Tags = problem.LearningItem.Tags.Select(itemTag => itemTag.Tag.Name).Order(StringComparer.Ordinal).ToArray(),
             PromptMarkdown = problem.PromptMarkdown,
+            SampleSolutionMarkdown = problem.SampleSolutionMarkdown,
             FunctionalRequirementsMarkdown = problem.FunctionalRequirementsMarkdown,
             NonFunctionalRequirementsMarkdown = problem.NonFunctionalRequirementsMarkdown,
             ConstraintsMarkdown = problem.ConstraintsMarkdown,

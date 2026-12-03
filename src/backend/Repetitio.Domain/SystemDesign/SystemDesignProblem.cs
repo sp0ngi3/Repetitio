@@ -32,6 +32,8 @@ public sealed class SystemDesignProblem
     /// </summary>
     public string? PromptMarkdown { get; set; }
 
+    public string? SampleSolutionMarkdown { get; set; }
+
     /// <summary>
     /// Gets or sets functional requirements in markdown.
     /// </summary>

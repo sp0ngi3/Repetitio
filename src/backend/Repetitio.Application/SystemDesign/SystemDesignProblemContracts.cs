@@ -43,6 +43,8 @@ public record CreateSystemDesignProblemRequest
     /// </summary>
     public string? PromptMarkdown { get; init; }
 
+    public string? SampleSolutionMarkdown { get; init; }
+
     /// <summary>
     /// Gets functional requirements in markdown.
     /// </summary>
@@ -199,6 +201,8 @@ public sealed record SystemDesignProblemResponse
     /// Gets the markdown prompt or scenario.
     /// </summary>
     public string? PromptMarkdown { get; init; }
+
+    public string? SampleSolutionMarkdown { get; init; }
 
     /// <summary>
     /// Gets functional requirements in markdown.
