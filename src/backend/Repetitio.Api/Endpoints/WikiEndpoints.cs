@@ -591,6 +591,7 @@ public static partial class WikiEndpoints
     /// <returns>No content when the page was deleted.</returns>
     private static async Task<IResult> DeleteWikiPageAsync(RepetitioDbContext dbContext, Guid id)
     {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync();
         var wikiPage = await dbContext.WikiPages.FirstOrDefaultAsync(page => page.Id == id);
 
         if (wikiPage is null)
@@ -602,9 +603,34 @@ public static partial class WikiEndpoints
             .Where(page => page.Id == id || page.Path.StartsWith($"{wikiPage.Path}/"))
             .ToListAsync();
 
+        var imageCandidates = pagesToDelete.SelectMany(page => ImageCounts(page.ContentMarkdown).Keys).ToHashSet();
         dbContext.WikiPages.RemoveRange(pagesToDelete);
         await dbContext.SaveChangesAsync();
 
+        if (imageCandidates.Count > 0)
+        {
+            // Problems renders Wiki Markdown too, so its saved links also keep an image alive.
+            var problemMarkdown = dbContext.SystemDesignProblems.Select(problem =>
+                (problem.PromptMarkdown ?? "") + "\n" + (problem.LearningItem.Description ?? "") + "\n"
+                + (problem.SampleSolutionMarkdown ?? "") + "\n" + (problem.FunctionalRequirementsMarkdown ?? "") + "\n"
+                + (problem.NonFunctionalRequirementsMarkdown ?? "") + "\n" + (problem.ConstraintsMarkdown ?? "") + "\n"
+                + (problem.CapacityEstimatesMarkdown ?? "") + "\n" + (problem.ApiDesignMarkdown ?? "") + "\n"
+                + (problem.DataModelMarkdown ?? "") + "\n" + (problem.ArchitectureMarkdown ?? "") + "\n"
+                + (problem.ScalingStrategyMarkdown ?? "") + "\n" + (problem.TradeoffsMarkdown ?? ""));
+            var remainingMarkdown = dbContext.WikiPages.Select(page => page.ContentMarkdown).Concat(problemMarkdown)
+                .Where(markdown => markdown.Contains("wiki-image:") || markdown.Contains("/api/wiki/images/"))
+                .AsAsyncEnumerable();
+            await foreach (var markdown in remainingMarkdown)
+            {
+                imageCandidates.ExceptWith(ImageCounts(markdown).Keys);
+                if (imageCandidates.Count == 0) break;
+            }
+
+            foreach (var ids in imageCandidates.Chunk(256))
+                await dbContext.WikiImages.Where(image => ids.Contains(image.Id)).ExecuteDeleteAsync();
+        }
+
+        await transaction.CommitAsync();
         return Results.NoContent();
     }
 

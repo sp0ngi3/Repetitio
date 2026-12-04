@@ -10,6 +10,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.DependencyInjection;
 using Repetitio.Application.Wiki;
 using Repetitio.Api.Endpoints;
+using Repetitio.Domain.LearningItems;
 using Repetitio.Domain.Wiki;
 using Repetitio.Infrastructure.Backup;
 using Repetitio.Infrastructure.Persistence;
@@ -19,6 +20,44 @@ namespace Repetitio.UnitTests.Wiki;
 
 public sealed class WikiStudyTests
 {
+    [Fact]
+    public async Task DeletingAWikiBranchRemovesOnlyImagesWithNoRemainingArticleReference()
+    {
+        await using var fixture = await DatabaseFixture.CreateAsync();
+        var db = fixture.Db;
+        WikiImage NewImage() => new() { Id = Guid.NewGuid(), Sha256 = Guid.NewGuid().ToString("N") };
+        var shared = NewImage();
+        var branchOnly = NewImage();
+        var usedByProblem = NewImage();
+        var unattached = NewImage();
+        var root = CreatePage("Root", "root", 0);
+        var child = CreatePage("Child", "root/child", 0, root.Id);
+        var other = CreatePage("Other", "other", 0);
+        root.ContentMarkdown = $"![Shared](wiki-image:{shared.Id})";
+        child.ContentMarkdown = $"![Branch only](wiki-image:{branchOnly.Id})\n![Problem](wiki-image:{usedByProblem.Id})";
+        other.ContentMarkdown = $"![Shared](/api/wiki/images/{shared.Id.ToString().ToUpperInvariant()})";
+        db.WikiImages.AddRange(shared, branchOnly, unattached, usedByProblem);
+        db.SystemDesignProblems.Add(new()
+        {
+            LearningItem = new() { Id = Guid.NewGuid(), Title = "Problem", Type = LearningItemType.SystemDesign },
+            SampleSolutionMarkdown = $"![Diagram](wiki-image:{usedByProblem.Id})"
+        });
+        db.WikiPages.AddRange(root, child, other);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        await InvokeWiki("DeleteWikiPageAsync", db, root.Id);
+        Assert.Equal(other.Id, await db.WikiPages.Select(page => page.Id).SingleAsync());
+        Assert.False(await db.WikiImages.AnyAsync(image => image.Id == branchOnly.Id));
+        Assert.True(await db.WikiImages.AnyAsync(image => image.Id == shared.Id));
+
+        await InvokeWiki("DeleteWikiPageAsync", db, other.Id);
+        var remaining = await db.WikiImages.Select(image => image.Id).ToListAsync();
+        Assert.Equal(2, remaining.Count);
+        Assert.Contains(unattached.Id, remaining);
+        Assert.Contains(usedByProblem.Id, remaining);
+    }
+
     [Fact]
     public async Task GoldenRequiresSixFullRoundsPerModeAndSurvivesEditingAndRestore()
     {
