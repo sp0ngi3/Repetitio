@@ -1,5 +1,17 @@
 # Wiki Batch Import
 
+## Videos in article Markdown
+
+Use **Video** in the Wiki source editor to insert an HTTPS video link at the cursor. The same fenced block works in a batch article's Markdown:
+
+````markdown
+```wiki-video
+https://youtu.be/M7lc1UVf-VE?t=65
+```
+````
+
+In the web app, a supported YouTube link offers a player loaded on demand. The desktop app and PDF export offer a link to the source. Other HTTPS video links open at their source. A backup contains the link in the article text.
+
 ## ZIP packages with local illustrations
 
 In Wiki → Batch import, choose a ZIP and use **JSON / ZIP structure** for a sample package. The archive must contain a root-level `wiki.json`. Store illustrations under `images/` using PNG, JPEG, WebP or GIF.

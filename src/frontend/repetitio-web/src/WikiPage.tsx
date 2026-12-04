@@ -36,6 +36,7 @@ import { CompactDisclosure, MobileSheet, useCompactLayout, useTabletLandscape } 
 import "./wikiTree.css";
 import { codeLanguages } from "./codeHighlight";
 import { renderPrintableDiagrams } from "./diagramRenderer";
+import { readWikiVideoUrl } from "./wikiVideo";
 import { useWikiScrollSync } from "./wikiScrollSync";
 export { parseWikiBatchImport } from "./wikiImport";
 
@@ -1364,6 +1365,8 @@ function WikiEditor(props: {
   const previewRef = useRef<HTMLDivElement | null>(null);
   const [imageUploadStatus, setImageUploadStatus] = useState<string | null>(null);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [videoError, setVideoError] = useState(false);
   const [snippetLanguage, setSnippetLanguage] = useState("csharp");
   const preview = useMemo(() => renderMarkdown(props.form.contentMarkdown, undefined, false), [props.form.contentMarkdown]);
 
@@ -1372,6 +1375,17 @@ function WikiEditor(props: {
   function insertSnippet(snippet: string, fallbackSelection = "") {
     const textarea = sourceTextareaRef.current;
     insertSnippetAt(snippet, textarea?.selectionStart, textarea?.selectionEnd, fallbackSelection);
+  }
+
+  function insertVideo() {
+    const url = readWikiVideoUrl(videoUrl ?? "");
+    if (!url) {
+      setVideoError(true);
+      return;
+    }
+    insertSnippet(`\`\`\`wiki-video\n${url.href}\n\`\`\``);
+    setVideoUrl(null);
+    setVideoError(false);
   }
 
   function insertSnippetAt(
@@ -1572,6 +1586,10 @@ function WikiEditor(props: {
                 <button className="secondary-button compact-button" type="button" onClick={() => insertSnippet(wikiLearningContainer("important", "Active recall", "{{selection}}\n\n" + wikiLearningContainer("details", "Reveal answer", "Write the answer and reasoning here.")), "Ask a self-contained question.")}>
                   Recall
                 </button>
+                <button className="secondary-button compact-button" type="button" aria-expanded={videoUrl !== null}
+                  onClick={() => { setVideoError(false); setVideoUrl(current => current === null ? "" : null); }}>
+                  Video
+                </button>
                 <label className="secondary-button compact-button file-action-button wiki-image-action" title="Add image">
                   {isUploadingImage ? "Uploading..." : "Image"}
                   <input
@@ -1582,6 +1600,17 @@ function WikiEditor(props: {
                   />
                 </label>
               </div>
+              {videoUrl !== null ? <div className="wiki-video-insert">
+                <label>Video URL
+                  <input type="url" value={videoUrl} placeholder="https://youtu.be/…" aria-invalid={videoError || undefined}
+                    onChange={event => { setVideoUrl(event.target.value); setVideoError(false); }}
+                    onKeyDown={event => {
+                      if (event.key === "Enter") { event.preventDefault(); insertVideo(); }
+                    }} />
+                </label>
+                <button className="secondary-button compact-button" type="button" onClick={insertVideo}>Insert video</button>
+                {videoError ? <p role="alert">Use an HTTPS video URL without credentials.</p> : null}
+              </div> : null}
               {imageUploadStatus ? <p className="wiki-image-upload-status" aria-live="polite">{imageUploadStatus}</p> : null}
               <textarea
                 aria-label="Article source"

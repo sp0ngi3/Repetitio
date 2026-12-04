@@ -6,6 +6,7 @@ import { renderMathHtml } from "./math";
 import { getWikiImageUrl } from "./api";
 import { codeLanguageLabel, highlightCode, normalizeCodeLanguage } from "./codeHighlight";
 import { WikiMarkdownContent } from "./WikiMarkdownContent";
+import { getWikiYouTubeEmbed, readWikiVideoUrl } from "./wikiVideo";
 
 export interface MarkdownHeading {
   id: string;
@@ -76,6 +77,16 @@ markdown.renderer.rules.table_close = () => '</table></div></div>\n';
 markdown.renderer.rules.fence = (tokens, index) => {
   const language = tokens[index].info.trim().split(/\s+/)[0];
   const source = tokens[index].content;
+  if (language === "wiki-video") {
+    const url = readWikiVideoUrl(source);
+    if (!url) return "";
+    const escape = markdown.utils.escapeHtml;
+    const embed = getWikiYouTubeEmbed(url);
+    return `<div class="wiki-video"${sourceAttributes(tokens[index].map)}>
+      ${embed ? `<div data-youtube-embed="${escape(embed)}"></div>` : ""}
+      <a href="${escape(url.href)}" target="_blank" rel="noopener noreferrer">${embed ? "Open on YouTube" : "Open video"}</a>
+    </div>`;
+  }
   if (["math", "latex", "tex"].includes(language.toLowerCase())) {
     return `<div class="wiki-math wiki-math-display"${sourceAttributes(tokens[index].map)}>${renderMathHtml(source, true)}</div>`;
   }

@@ -3724,6 +3724,20 @@ textarea {
   box-shadow: 0 1px 0 color-mix(in srgb, var(--shadow-color) 4%, transparent);
 }
 
+.wiki-video {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-block: 16px;
+}
+
+.wiki-video > [data-youtube-embed] { width: min(100%, 48rem); }
+.wiki-video > [data-youtube-embed]:empty { display: none; }
+.wiki-video-player { display: block; width: 100%; aspect-ratio: 16 / 9; min-height: 200px; border: 0; }
+.wiki-video-insert { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; padding: 8px; }
+.wiki-video-insert > label { flex: 1 1 14rem; }
+.wiki-video-insert > p { flex-basis: 100%; }
+
 .wiki-imported-figure {
   margin: 20px auto;
   text-align: center;

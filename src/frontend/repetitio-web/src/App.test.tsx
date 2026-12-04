@@ -1078,6 +1078,25 @@ describe("App", () => {
     expect(editor.value).not.toContain("https://example.com/diagram.png");
   });
 
+  it("inserts and saves a YouTube video at the Wiki article cursor", async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Wiki" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit source" }));
+    const editor = await screen.findByLabelText("Article source") as HTMLTextAreaElement;
+    editor.setSelectionRange(editor.value.length, editor.value.length);
+    fireEvent.click(screen.getByRole("button", { name: /^Video$/ }));
+    fireEvent.change(screen.getByLabelText("Video URL"), { target: { value: "javascript:alert(1)" } });
+    fireEvent.click(screen.getByRole("button", { name: "Insert video" }));
+    expect(screen.getByText("Use an HTTPS video URL without credentials.")).toBeInTheDocument();
+    const url = "https://youtu.be/M7lc1UVf-VE?t=1m5s";
+    fireEvent.change(screen.getByLabelText("Video URL"), { target: { value: url } });
+    fireEvent.click(screen.getByRole("button", { name: "Insert video" }));
+    expect(editor.value).toContain("\n```wiki-video\n" + url + "\n```");
+    fireEvent.click(screen.getByRole("button", { name: "Save article" }));
+    await waitFor(() => expect(updateWikiPage).toHaveBeenLastCalledWith("wiki-1",
+      expect.objectContaining({ contentMarkdown: expect.stringContaining(url) })));
+  });
+
   it("saves wiki quiz and flashcard inserts from JSON", async () => {
     render(<App />);
 

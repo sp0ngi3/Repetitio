@@ -16,6 +16,23 @@ afterEach(() => {
   });
 });
 
+it("loads only the recognized YouTube player on demand and keeps a printable link", async () => {
+  const video = (url: string) => "```wiki-video\n" + url + "\n```";
+  const source = video("https://youtu.be/M7lc1UVf-VE?t=65") + "\n\n"
+    + video("https://youtube.com.example.org/watch?v=M7lc1UVf-VE") + "\n\n"
+    + video("javascript:alert(1)");
+  const { container } = render(<WikiMarkdownContent source={source} />);
+  expect(container.querySelector("iframe")).toBeNull();
+  expect(screen.getByRole("link", { name: "Open video" })).toHaveAttribute("href", "https://youtube.com.example.org/watch?v=M7lc1UVf-VE");
+  fireEvent.click(await screen.findByRole("button", { name: "Load YouTube player" }));
+  expect(screen.getByTitle("YouTube video")).toHaveAttribute("src", "https://www.youtube-nocookie.com/embed/M7lc1UVf-VE?start=65");
+  expect(screen.getAllByRole("link")).toHaveLength(2);
+  const print = renderWikiMarkdownHtml(source, true).html;
+  expect(print).toContain("Open on YouTube");
+  expect(print).not.toContain("<iframe");
+  expect(print).not.toContain("javascript:");
+});
+
 it("keeps tables intact, assigns content-aware widths and retains Markdown alignment", () => {
   const long = "A complete explanation of reliability, operational constraints and failure recovery. ".repeat(8);
   const source = `| Item | Explanation | Count |\n| :--- | :---: | ---: |\n| Retry | ${long} | 42 |`;

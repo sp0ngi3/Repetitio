@@ -12,6 +12,14 @@ const MarkdownHtml = memo(function MarkdownHtml({ html, root }: { html: string; 
   return <div ref={root} dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
+function WikiYouTubePlayer({ url }: { url: string }) {
+  const [loaded, setLoaded] = useState(false);
+  return loaded
+    ? <iframe className="wiki-video-player" src={url} title="YouTube video" allowFullScreen
+        referrerPolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture" />
+    : <button type="button" className="secondary-button compact-button" onClick={() => setLoaded(true)}>Load YouTube player</button>;
+}
+
 export function WikiMarkdownContent({ source, checklistScope, interactive = true }: {
   source: string; checklistScope?: string; interactive?: boolean;
 }) {
@@ -19,8 +27,12 @@ export function WikiMarkdownContent({ source, checklistScope, interactive = true
   const html = useMemo(() => renderWikiMarkdownHtml(source, false, interactive).html, [source, interactive]);
   const [slots, setSlots] = useState<CodeSlot[]>([]);
   const [tables, setTables] = useState<{ table: HTMLTableElement; actions: HTMLElement }[]>([]);
+  const [players, setPlayers] = useState<HTMLElement[]>([]);
   const storageKey = checklistScope ? `repetitio-wiki-checklists:${checklistScope}` : null;
   useEffect(() => {
+    setPlayers(interactive && /^https?:$/.test(window.location.protocol)
+      ? Array.from(root.current?.querySelectorAll<HTMLElement>("[data-youtube-embed]") ?? [])
+      : []);
     setTables(Array.from(root.current?.querySelectorAll<HTMLElement>(".wiki-table-wrap") ?? []).flatMap(block => {
       const table = block.querySelector("table"), actions = block.querySelector<HTMLElement>(".wiki-table-actions");
       return table && actions ? [{ table, actions }] : [];
@@ -40,7 +52,7 @@ export function WikiMarkdownContent({ source, checklistScope, interactive = true
         if (typeof checked === "boolean") box.checked = checked;
       }
     } catch { /* Checklist interactions still work when local storage is unavailable. */ }
-  }, [html, storageKey]);
+  }, [html, storageKey, interactive]);
   useEffect(() => {
     const element = root.current;
     if (!element || !storageKey) return;
@@ -54,6 +66,9 @@ export function WikiMarkdownContent({ source, checklistScope, interactive = true
   }, [storageKey]);
   return <>
     <MarkdownHtml root={root} html={html} />
+    {players.map((slot, index) => createPortal(
+      <WikiYouTubePlayer url={slot.dataset.youtubeEmbed!} />, slot, `youtube-${index}`
+    ))}
     {tables.map((table, index) => createPortal(<WikiTableButton table={table.table} />, table.actions, `table-${index}`))}
     {slots.map((slot, index) => <span key={index}>
       {createPortal(<CopyCodeButton source={slot.code} />, slot.actions)}
