@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.IO.Pipelines;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -10,6 +11,49 @@ namespace Repetitio.UnitTests.Backup;
 
 public sealed class BackupSafetyTests
 {
+    [Fact]
+    public async Task LargeNonSeekableArchiveRestoresWithASeparateSafetyCopy()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.Db.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE BackupSentinel (Data BLOB);
+            WITH RECURSIVE items(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM items WHERE n < 64)
+            INSERT INTO BackupSentinel SELECT randomblob(1048576) FROM items;
+            """);
+        await using var export = await fixture.Service.ExportFileAsync();
+        Assert.True(export.Contents.Length > 60L * 1024 * 1024);
+        await fixture.Db.Database.ExecuteSqlRawAsync("DELETE FROM BackupSentinel");
+
+        var pipe = new Pipe();
+        async Task SendAsync()
+        {
+            try { await export.Contents.CopyToAsync(pipe.Writer.AsStream()); }
+            finally { await pipe.Writer.CompleteAsync(); }
+        }
+
+        await using var input = pipe.Reader.AsStream();
+        Assert.False(input.CanSeek);
+        var sending = SendAsync();
+        var imported = await fixture.Service.ImportAsync(input);
+        await sending;
+        Assert.True(imported.Imported, imported.Message);
+        Assert.True(File.Exists(Path.Combine(fixture.Backups, imported.PreImportBackupFileName!)));
+        var sizes = await fixture.Db.Database.SqlQueryRaw<long>("SELECT sum(length(Data)) AS Value FROM BackupSentinel").ToListAsync();
+        Assert.Equal(64L * 1024 * 1024, Assert.Single(sizes));
+
+        var archive = Path.Combine(fixture.Root, "large.zip");
+        export.Contents.Position = 0;
+        await RepetitioBackupService.PersistArchiveAsync(export.Contents, archive);
+        var offlineTarget = Path.Combine(fixture.Root, "offline-data", "repetitio.db");
+        await DesktopRecovery.RestoreAsync(archive, offlineTarget);
+        await DesktopRuntime.ValidateDatabaseAsync(offlineTarget);
+        await using var offline = new SqliteConnection($"Data Source={offlineTarget};Mode=ReadOnly;Pooling=False");
+        await offline.OpenAsync();
+        await using var command = offline.CreateCommand();
+        command.CommandText = "SELECT sum(length(Data)) FROM BackupSentinel";
+        Assert.Equal(64L * 1024 * 1024, await command.ExecuteScalarAsync());
+    }
+
     [Fact]
     public async Task DiskBackedArchiveRoundTripsWithoutChangingFormatOrImageBytes()
     {

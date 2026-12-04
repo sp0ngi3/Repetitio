@@ -57,9 +57,18 @@ public sealed class BackupArchiveValidator
 
         var tempDatabasePath = Path.Combine(Path.GetTempPath(), $"repetitio-import-{Guid.NewGuid():N}.db");
 
+        await using var seekableCopy = backupStream.CanSeek ? null : new FileStream(
+            Path.Combine(Path.GetTempPath(), $"repetitio-upload-{Guid.NewGuid():N}.zip"),
+            FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920,
+            FileOptions.Asynchronous | FileOptions.DeleteOnClose);
         try
         {
-            using var archive = new ZipArchive(backupStream, ZipArchiveMode.Read, leaveOpen: true);
+            if (seekableCopy is not null)
+            {
+                await backupStream.CopyToAsync(seekableCopy, cancellationToken);
+                seekableCopy.Position = 0;
+            }
+            using var archive = new ZipArchive(seekableCopy ?? backupStream, ZipArchiveMode.Read, leaveOpen: true);
             var manifestResult = await ReadManifestAsync(archive, cancellationToken);
 
             if (!manifestResult.IsValid || manifestResult.Manifest is null)
@@ -114,6 +123,16 @@ public sealed class BackupArchiveValidator
             return new ValidatedBackupFile(
                 tempDatabasePath,
                 BackupValidationResult.Invalid("Backup database is not a valid SQLite database."));
+        }
+        catch (IOException)
+        {
+            return new ValidatedBackupFile(tempDatabasePath, BackupValidationResult.Invalid(
+                "Could not read the backup or write its temporary files. Check available disk space and try again."));
+        }
+        catch
+        {
+            using var extracted = new ValidatedBackupFile(tempDatabasePath, BackupValidationResult.Invalid("Backup validation was interrupted."));
+            throw;
         }
     }
 

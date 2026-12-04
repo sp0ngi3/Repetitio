@@ -129,7 +129,7 @@ try {
       database.prepare("INSERT INTO DesktopLargeBackup VALUES (?)").run(randomBytes(144 * 1024 * 1024));
     } finally { database.close(); }
   }
-  await page.getByRole("button", { name: "Export Data", exact: true }).click();
+  await page.getByRole("link", { name: "Export Data", exact: true }).click();
   let downloaded;
   for (let attempt = 0; attempt < 300; attempt++) {
     const files = await readdir(path.join(sourceRoot, "downloads")).catch(() => []);

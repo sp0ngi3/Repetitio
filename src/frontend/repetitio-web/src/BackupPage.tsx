@@ -1,6 +1,6 @@
 import { ActionIcon } from "./ActionIcon";
 import { ChangeEvent, useEffect, useState } from "react";
-import { exportBackup, getBackupStatus, importBackup, validateBackup } from "./api";
+import { backupDownloadUrl, getBackupStatus, importBackup, validateBackup } from "./api";
 import type { BackupStatus, BackupValidation, ImportBackupResult } from "./types";
 
 /**
@@ -13,7 +13,9 @@ export function BackupPage() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [validation, setValidation] = useState<BackupValidation | null>(null);
   const [importResult, setImportResult] = useState<ImportBackupResult | null>(null);
-  const [isBusy, setIsBusy] = useState(false);
+  const [operation, setOperation] = useState<"validate" | "restore" | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const isBusy = operation !== null;
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -28,29 +30,6 @@ export function BackupPage() {
       setStatus(await getBackupStatus());
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to load backup status.");
-    }
-  }
-
-  /**
-   * Downloads an exported backup archive.
-   */
-  async function handleExport() {
-    setIsBusy(true);
-    setError(null);
-
-    try {
-      const backup = await exportBackup();
-      const url = URL.createObjectURL(backup.blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = backup.fileName;
-      anchor.click();
-      URL.revokeObjectURL(url);
-      await loadStatus();
-    } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : "Unable to export backup.");
-    } finally {
-      setIsBusy(false);
     }
   }
 
@@ -76,17 +55,18 @@ export function BackupPage() {
       return;
     }
 
-    setIsBusy(true);
+    setUploadProgress(null);
+    setOperation("validate");
     setError(null);
     setImportResult(null);
 
     try {
-      setValidation(await validateBackup(selectedFile));
+      setValidation(await validateBackup(selectedFile, setUploadProgress));
     } catch (requestError) {
       setValidation(null);
       setError(readRequestError(requestError, "Backup validation failed."));
     } finally {
-      setIsBusy(false);
+      setOperation(null);
     }
   }
 
@@ -99,11 +79,15 @@ export function BackupPage() {
       return;
     }
 
-    setIsBusy(true);
+    if (!window.confirm("Restore this backup? It will replace your current data after saving a safety copy.")) return;
+
+    setUploadProgress(null);
+    setOperation("restore");
     setError(null);
+    setImportResult(null);
 
     try {
-      const result = await importBackup(selectedFile);
+      const result = await importBackup(selectedFile, setUploadProgress);
       setImportResult(result);
       setValidation(result.validation);
       await loadStatus();
@@ -111,7 +95,7 @@ export function BackupPage() {
       setImportResult(null);
       setError(readRequestError(requestError, "Unable to import backup."));
     } finally {
-      setIsBusy(false);
+      setOperation(null);
     }
   }
 
@@ -162,9 +146,10 @@ export function BackupPage() {
             </div>
           </div>
           <p className="muted-copy">Exports a validated zip archive with manifest.json and repetitio.db.</p>
-          <button className="primary-button" type="button" onClick={handleExport} disabled={isBusy}>
-            <ActionIcon label="Export Data" />{isBusy ? "Working..." : "Export Data"}
-          </button>
+          <a className="primary-button" href={backupDownloadUrl} download>
+            <ActionIcon label="Export Data" />Export Data
+          </a>
+          <p className="muted-copy">Your browser shows download progress once the archive is ready.</p>
         </article>
 
         <article className="panel backup-panel">
@@ -177,7 +162,7 @@ export function BackupPage() {
 
           <label>
             Backup file
-            <input type="file" accept=".zip,application/zip" onChange={handleFileChange} />
+            <input type="file" accept=".zip,application/zip" disabled={isBusy} onChange={handleFileChange} />
           </label>
 
           <div className="editor-actions">
@@ -189,6 +174,13 @@ export function BackupPage() {
             </button>
           </div>
 
+          {operation ? <div role="status">
+            <p>{uploadProgress === 1
+              ? operation === "restore" ? "Checking and restoring the database…" : "Checking the backup…"
+              : uploadProgress === null ? "Uploading backup…" : `Uploading backup… ${Math.floor(uploadProgress * 100)}%`}</p>
+            <progress aria-label="Backup progress" max={1}
+              value={uploadProgress === 1 ? undefined : uploadProgress ?? undefined} />
+          </div> : null}
           {validation ? <BackupValidationResult validation={validation} /> : null}
           {importResult ? <ImportResult result={importResult} /> : null}
         </article>

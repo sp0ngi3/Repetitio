@@ -1,6 +1,15 @@
 import { expect, it } from "vitest";
 import { parseWikiBatchImport, sampleImport } from "./WikiPage";
+import { getWikiBatchImageSources } from "./wikiImport";
 import { renderWikiMarkdownHtml } from "./wikiMarkdown";
+
+it("rejects unencrypted image sources and ambiguous local and remote references", () => {
+  const batch = (image: object) => JSON.stringify([{ title: "Test", blocks: [{ type: "image", ...image }] }]);
+  expect(() => getWikiBatchImageSources(batch({ sourceUrl: "http://example.com/image.png" }))).toThrow("HTTPS");
+  expect(() => getWikiBatchImageSources(batch({ sourceUrl: "https://user:pass@example.com/image.png" }))).toThrow("without credentials");
+  expect(() => getWikiBatchImageSources(batch({ sourceUrl: "https://example.com/image.png",
+    imageId: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" }))).toThrow("exactly one");
+});
 
 const legacyPage = {
   title: "Hash tables", slug: "hash-tables", summary: "Store values by key.",

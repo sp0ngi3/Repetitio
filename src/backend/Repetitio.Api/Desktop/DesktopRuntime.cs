@@ -102,7 +102,7 @@ public static class DesktopRuntime
             {
                 if (args.Length != 4 || args[0] != "--desktop-restore-backup" || args[2] != "--desktop-copy-output")
                     throw new ArgumentException("Usage: --desktop-restore-backup BACKUP.zip --desktop-copy-output DESTINATION");
-                await DesktopRecovery.RestoreAsync(args[1], args[3]); return 0;
+                await DesktopRecovery.RestoreAsync(args[1], args[3], Console.WriteLine); return 0;
             }
             catch (Exception exception) { Console.Error.WriteLine(exception.Message); return 1; }
         }

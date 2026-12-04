@@ -3724,6 +3724,25 @@ textarea {
   box-shadow: 0 1px 0 color-mix(in srgb, var(--shadow-color) 4%, transparent);
 }
 
+.wiki-imported-figure {
+  margin: 20px auto;
+  text-align: center;
+}
+
+.official-wiki-content .wiki-imported-figure .wiki-content-image {
+  min-width: min(100%, 16rem);
+  max-width: min(100%, 44rem);
+  max-height: min(65vh, 36rem);
+  object-fit: contain;
+  margin: 0 auto;
+}
+
+.wiki-imported-figure > p + p {
+  margin: 8px auto 0;
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
 .wiki-practice-inserts {
   display: grid;
   gap: 18px;

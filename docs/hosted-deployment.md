@@ -38,9 +38,11 @@ Keep your original ZIP separately. The hosted server uses the existing ZIP forma
 
 The UI can still import/export through Access. For initial migration, disaster recovery or large ZIPs, copy the archive to the server over SSH and use the existing offline recovery command through Compose. This avoids Cloudflare's per-request upload limit. Shut down the tunnel and API during recovery so that a browser cannot write while the database is replaced. The recovery command validates the archive, retains previous SQLite/WAL files in the backup directory and leaves a recovery journal if interrupted. The API checks that journal before opening the database. A compatible older database is migrated on startup with an automatic pre-migration backup. [Cloudflare upload limits](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413/)
 
+For a large restore, check free disk space on the data and backup bind mounts before stopping the service. The command below uses the data mount for temporary files. Allow space there for two copies of the uncompressed replacement database in addition to the live database. The backup mount needs room for the original database and its SQLite sidecar files. An older archive may also need room for the pre-migration ZIP. The restore command prints its current stage.
+
 ```sh
 dc stop tunnel api
-dc run --rm --no-deps -v /absolute/path/to/backup.zip:/restore.zip:ro api \
+dc run --rm --no-deps -e TMPDIR=/data -v /absolute/path/to/backup.zip:/restore.zip:ro api \
   --desktop-restore-backup /restore.zip --desktop-copy-output /data/repetitio.db
 # Proceed only after the restore exits successfully.
 dc up -d api web
@@ -55,11 +57,13 @@ For a separate export through the internal web container, write to a temporary f
 
 ```sh
 archive="/srv/repetitio/backups/repetitio-$(date -u +%Y%m%dT%H%M%SZ).zip"
-dc exec -T web wget -qO- http://127.0.0.1/api/backup/export > "$archive.partial" &&
+dc exec -T web wget -T 3600 -qO- http://api:8080/api/backup/export > "$archive.partial" &&
   mv -- "$archive.partial" "$archive"
 ```
 
 For updates, save a backup, pull the new version, and run `dc up -d --build --wait api web basics` using both Compose files. Run a Basics exercise again. The persistent data and backup paths are explicit bind mounts.
+
+On the existing `repetitio-hosted` deployment, `bash deploy/hosted/update.sh` can run the build, verify a pre-update ZIP and restart the services after pulling the new version. It reads the active Compose settings from the API container and checks that the database and backup mounts match before building.
 
 ## Review notes
 

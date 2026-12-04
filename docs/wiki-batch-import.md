@@ -1,5 +1,29 @@
 # Wiki Batch Import
 
+## ZIP packages with local illustrations
+
+In Wiki → Batch import, choose a ZIP and use **JSON / ZIP structure** for a sample package. The archive must contain a root-level `wiki.json`. Store illustrations under `images/` using PNG, JPEG, WebP or GIF.
+
+```text
+book.zip
+├── wiki.json
+└── images/
+    └── chapter-01.webp
+```
+
+`wiki.json` uses the ordinary batch format. Put the image block in the relevant chapter or section:
+
+```json
+{
+  "type": "image",
+  "assetPath": "images/chapter-01.webp",
+  "alt": "Probability tree",
+  "caption": "Figure 1, p. 12"
+}
+```
+
+Paths are case-sensitive and use forward slashes. Each image block accepts one of `assetPath`, `sourceUrl` or `imageId`. The browser reads the ZIP locally and uploads the referenced illustrations before creating the pages. Imports keep the existing SQLite image storage, deduplication and backup format. Package limits are 128 MiB compressed, 250 entries, 4 MiB for wiki.json, 10 MiB per image and 120 MiB total for uncompressed images.
+
 ## Compatibility and Storage
 
 The original format remains supported without a version field or conversion step:
@@ -290,6 +314,8 @@ Alternatively, remove `contentMarkdown` and replace it with structured `lead`, `
 ```
 
 Replace the example ID with an image ID from the exported manifest. The block does not upload an image; it references an existing locally stored one. The same optional block is accepted by batch import.
+
+For a new image, supply its direct public HTTPS `sourceUrl` instead of `imageId` in an `image` block. `Import tree` shows the number of unique URLs and their hosts. `Download images and import` downloads and stores the files locally before creating the pages. A batch can request up to 12 distinct images, with the existing 10 MB limit per image. A failed download leaves the JSON available for editing or retry. Imported illustrations keep their proportions and are sized to fit the article or PDF. Use `alt` for a text description and `caption` for the label under the illustration. Existing locally stored image references remain supported.
 
 ### Suggested AI Revision Instructions
 

@@ -43,6 +43,11 @@ for (const name of names) {
   markdown.use(container, name, { render });
 }
 
+const renderImportedFigure: NonNullable<typeof markdown.renderer.rules.fence> = (tokens, index) => tokens[index].nesting === 1
+    ? `<figure class="wiki-imported-figure"${sourceAttributes(tokens[index].map)}>\n`
+    : "</figure>\n";
+markdown.use(container, "image-figure", { render: renderImportedFigure });
+
 const imageRule = markdown.renderer.rules.image!;
 markdown.renderer.rules.image = (tokens, index, options, env, renderer) => {
   const token = tokens[index];

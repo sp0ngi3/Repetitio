@@ -290,12 +290,13 @@ public static partial class WikiEndpoints
         return Results.Created($"/api/wiki/images/{image.Id}", ToImageResponse(image));
     }
 
-    private sealed record RemoteImageRequest(string Url);
+    private sealed record RemoteImageRequest(string Url, bool HttpsOnly = false);
 
     private static async Task<IResult> ImportRemoteImageAsync(RepetitioDbContext dbContext, RemoteImageRequest request)
     {
         if (!Uri.TryCreate(request.Url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")
-            || !string.IsNullOrEmpty(uri.UserInfo)) return Results.BadRequest("Use a public HTTP or HTTPS image URL.");
+            || !string.IsNullOrEmpty(uri.UserInfo) || (request.HttpsOnly && uri.Scheme != "https"))
+            return Results.BadRequest(request.HttpsOnly ? "Use a public HTTPS image URL." : "Use a public HTTP or HTTPS image URL.");
         using var handler = new SocketsHttpHandler
         {
             AllowAutoRedirect = false,
@@ -322,7 +323,9 @@ public static partial class WikiEndpoints
                 if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is Uri location)
                 {
                     uri = new Uri(uri, location);
-                    if (uri.Scheme is not ("http" or "https") || !string.IsNullOrEmpty(uri.UserInfo)) break;
+                    if (uri.Scheme is not ("http" or "https") || !string.IsNullOrEmpty(uri.UserInfo)
+                        || (request.HttpsOnly && uri.Scheme != "https"))
+                        return Results.BadRequest("The image redirected to an unsupported URL.");
                     continue;
                 }
                 if (!response.IsSuccessStatusCode) return Results.BadRequest("The image host refused the download. Upload the image file instead.");

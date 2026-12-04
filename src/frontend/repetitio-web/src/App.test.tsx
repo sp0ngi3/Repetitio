@@ -15,7 +15,6 @@ import {
   deleteFlashcardDeck,
   deleteWikiPage,
   deleteNotePage,
-  exportBackup,
   executeBasicExercise,
   getBackupStatus,
   getBasicExercises,
@@ -86,7 +85,7 @@ vi.mock("./api", () => ({
   deleteDsaProblem: vi.fn(),
   deleteSystemDesignProblem: vi.fn(),
   deleteWikiPage: vi.fn(),
-  exportBackup: vi.fn(),
+  backupDownloadUrl: "/api/backup/export",
   executeBasicExercise: vi.fn(),
   getBackupStatus: vi.fn(),
   getBasicExercises: vi.fn(),
@@ -753,10 +752,6 @@ beforeEach(() => {
   vi.mocked(uploadWikiImage).mockResolvedValue(wikiImage);
   vi.mocked(importWikiImageUrl).mockResolvedValue(wikiImage);
   vi.mocked(getBackupStatus).mockResolvedValue(backupStatus);
-  vi.mocked(exportBackup).mockResolvedValue({
-    blob: new Blob(["backup"], { type: "application/zip" }),
-    fileName: "repetitio-backup-2026-08-30.zip"
-  });
   vi.mocked(validateBackup).mockResolvedValue({
     isValid: true,
     message: "Backup is valid.",
@@ -871,7 +866,7 @@ describe("App", () => {
 
     expect(await screen.findByRole("heading", { name: "Backup" })).toBeInTheDocument();
     expect(screen.getByLabelText("Default next review")).toHaveValue("one-month");
-    expect(screen.getByRole("button", { name: "Export Data" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Export Data" })).toHaveAttribute("href", "/api/backup/export");
     expect(screen.getByRole("button", { name: "Validate Backup" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Import Data" })).toBeInTheDocument();
   });
@@ -1813,6 +1808,66 @@ describe("App", () => {
   /**
    * Verifies that DSA problems can be imported from batch JSON.
    */
+  it("confirms remote Wiki images and stores local image references in the batch", async () => {
+    vi.mocked(importWikiPages).mockClear();
+    vi.mocked(importWikiImageUrl).mockClear();
+    const sourceUrl = "https://media.geeksforgeeks.org/strings.webp";
+    const json = JSON.stringify({ pages: [{
+      title: "Strings",
+      children: [{ title: "Memory", sections: [{ heading: "Strings on the heap", blocks: [
+        { type: "image", sourceUrl, alt: "String in memory", caption: "GeeksforGeeks" },
+        { type: "image", sourceUrl, alt: "Same file" }
+      ] }] }]
+    }] });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Wiki" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Batch import" }));
+    fireEvent.change(screen.getByLabelText(/JSON tree/), { target: { value: json } });
+    fireEvent.click(screen.getByRole("button", { name: "Import tree" }));
+    expect(await screen.findByText(/Download 1 image from media.geeksforgeeks.org/)).toBeInTheDocument();
+    expect(importWikiImageUrl).not.toHaveBeenCalled();
+    expect(importWikiPages).not.toHaveBeenCalled();
+
+    vi.mocked(importWikiImageUrl).mockRejectedValueOnce(new Error("Host refused download"));
+    fireEvent.click(screen.getByRole("button", { name: "Download images and import" }));
+    expect(await screen.findByText(/Could not import image/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/JSON tree/)).toHaveValue(json);
+    expect(importWikiPages).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Download images and import" }));
+    await waitFor(() => expect(importWikiPages).toHaveBeenCalledTimes(1));
+    expect(importWikiImageUrl).toHaveBeenCalledTimes(2);
+    expect(importWikiImageUrl).toHaveBeenLastCalledWith(sourceUrl, true);
+    const markdown = vi.mocked(importWikiPages).mock.calls[0][0].pages[0].children?.[0].contentMarkdown;
+    expect(markdown).toContain(`![String in memory](wiki-image:${wikiImage.id})\n\nGeeksforGeeks`);
+    expect(markdown).toContain(":::image-figure");
+    expect(markdown).toContain(`![Same file](wiki-image:${wikiImage.id})`);
+  });
+
+  it("shows the ZIP template and uploads a packaged image before saving wiki pages", async () => {
+    vi.mocked(importWikiPages).mockClear();
+    vi.mocked(uploadWikiImage).mockClear();
+    const path = "images/chapter-01.png";
+    const json = JSON.stringify({ pages: [{ title: "Probability", blocks: [{ type: "image", assetPath: path, alt: "Probability tree" }] }] });
+    const asset = new File(["image bytes"], "chapter-01.png", { type: "image/png" });
+    const zip = await import("./wikiZipImport");
+    const read = vi.spyOn(zip, "readWikiZip").mockResolvedValueOnce({ json, assets: new Map([[path, asset]]) });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Wiki" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Batch import" }));
+    fireEvent.click(screen.getByRole("button", { name: "JSON / ZIP structure" }));
+    expect(screen.getByText("ZIP structure", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.getByText(/book\.zip/)).toHaveTextContent("wiki.json");
+    fireEvent.change(screen.getByLabelText("Choose JSON or ZIP"), { target: { files: [new File([], "book.zip")] } });
+    expect(await screen.findByText(/Loaded file: book.zip/)).toBeInTheDocument();
+    expect(uploadWikiImage).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Import tree" }));
+    await waitFor(() => expect(importWikiPages).toHaveBeenCalledTimes(1));
+    expect(uploadWikiImage).toHaveBeenCalledExactlyOnceWith(asset);
+    expect(vi.mocked(importWikiPages).mock.calls[0][0].pages[0].contentMarkdown).toContain(`wiki-image:${wikiImage.id}`);
+    read.mockRestore();
+  });
+
   it("imports DSA problems from batch JSON", async () => {
     render(<App />);
 

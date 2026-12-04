@@ -111,8 +111,8 @@ export async function saveWikiReviewPreference(id: string, enabled: boolean, inc
   if (!response.ok) throw new Error(await response.text());
 }
 
-export function importWikiImageUrl(url: string): Promise<WikiImage> {
-  return requestJson("/api/wiki/images/remote", { method: "POST", body: JSON.stringify({ url }) });
+export function importWikiImageUrl(url: string, httpsOnly?: boolean): Promise<WikiImage> {
+  return requestJson("/api/wiki/images/remote", { method: "POST", body: JSON.stringify({ url, httpsOnly }) });
 }
 
 /**
@@ -912,24 +912,9 @@ export function getBackupStatus(): Promise<BackupStatus> {
   return requestJson<BackupStatus>("/api/backup/status");
 }
 
-/**
- * Exports the current data backup as a zip file.
- *
- * @returns The downloaded backup blob and its file name.
- */
-export async function exportBackup(): Promise<{ blob: Blob; fileName: string }> {
-  const response = await fetch(`${apiBaseUrl}/api/backup/export`);
+export const backupDownloadUrl = `${apiBaseUrl}/api/backup/export`;
 
-  if (!response.ok) {
-    const message = await response.text();
-    throw new Error(message || `Request failed with ${response.status}`);
-  }
-
-  return {
-    blob: await response.blob(),
-    fileName: readFileName(response.headers.get("content-disposition")) ?? createFallbackBackupFileName()
-  };
-}
+export type BackupUploadProgress = number | null;
 
 /**
  * Validates a backup file without importing it.
@@ -937,8 +922,8 @@ export async function exportBackup(): Promise<{ blob: Blob; fileName: string }> 
  * @param file - Backup zip file selected by the user.
  * @returns Backup validation result.
  */
-export function validateBackup(file: File): Promise<BackupValidation> {
-  return postBackupFile<BackupValidation>("/api/backup/validate", file);
+export function validateBackup(file: File, onProgress?: (progress: BackupUploadProgress) => void): Promise<BackupValidation> {
+  return postBackupFile<BackupValidation>("/api/backup/validate", file, onProgress);
 }
 
 /**
@@ -947,8 +932,8 @@ export function validateBackup(file: File): Promise<BackupValidation> {
  * @param file - Backup zip file selected by the user.
  * @returns Backup import result.
  */
-export function importBackup(file: File): Promise<ImportBackupResult> {
-  return postBackupFile<ImportBackupResult>("/api/backup/import", file);
+export function importBackup(file: File, onProgress?: (progress: BackupUploadProgress) => void): Promise<ImportBackupResult> {
+  return postBackupFile<ImportBackupResult>("/api/backup/import", file, onProgress);
 }
 
 /**
@@ -958,42 +943,33 @@ export function importBackup(file: File): Promise<ImportBackupResult> {
  * @param file - Backup zip file selected by the user.
  * @returns Parsed JSON response.
  */
-async function postBackupFile<T>(path: string, file: File): Promise<T> {
+function postBackupFile<T>(path: string, file: File, onProgress?: (progress: BackupUploadProgress) => void): Promise<T> {
   const formData = new FormData();
   formData.append("file", file);
 
-  const response = await fetch(`${apiBaseUrl}${path}`, {
-    method: "POST",
-    body: formData
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", `${apiBaseUrl}${path}`);
+    request.upload.onprogress = event => {
+      if (event.lengthComputable && event.total > 0) onProgress?.(event.loaded / event.total);
+    };
+    request.upload.onload = () => onProgress?.(1);
+    request.onerror = () => reject(new Error("Connection lost while processing the backup."));
+    request.onabort = () => reject(new Error("Backup request was canceled."));
+    request.onload = () => {
+      if (request.status < 200 || request.status >= 300) {
+        const tooLarge = request.status === 413;
+        reject(new Error(tooLarge
+          ? "This server rejected the backup size. For large backups, use offline recovery on the server."
+          : request.responseText || `Request failed with ${request.status}`));
+        return;
+      }
+      try {
+        resolve(JSON.parse(request.responseText) as T);
+      } catch {
+        reject(new Error("The server returned an invalid backup response."));
+      }
+    };
+    request.send(formData);
   });
-
-  if (!response.ok) {
-    const message = await response.text();
-    throw new Error(message || `Request failed with ${response.status}`);
-  }
-
-  return response.json() as Promise<T>;
-}
-
-/**
- * Reads a file name from a Content-Disposition header.
- *
- * @param value - Content-Disposition header value.
- * @returns The parsed file name when present.
- */
-function readFileName(value: string | null) {
-  const encoded = value?.match(/(?:^|;)\s*filename\*\s*=\s*UTF-8'[^']*'([^;\r\n]+)/i)?.[1];
-  const plain = value?.match(/(?:^|;)\s*filename\s*=\s*(?:"([^"]*)"|([^;\s]+))/i);
-  let fileName = plain?.[1] ?? plain?.[2];
-  if (encoded) { try { fileName = decodeURIComponent(encoded.trim()); } catch { /* Retain the standard filename for malformed extended headers. */ } }
-  return fileName?.replaceAll("\\", "/").split("/").at(-1)?.replace(/[\x00-\x1f]/g, "").trim() || null;
-}
-
-/**
- * Creates a fallback backup file name when the server header is unavailable.
- *
- * @returns A timestamped backup file name.
- */
-function createFallbackBackupFileName() {
-  return `repetitio-backup-${new Date().toISOString().slice(0, 10)}.zip`;
 }

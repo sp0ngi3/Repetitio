@@ -16,6 +16,7 @@ public sealed class RepetitioBackupService : IRepetitioBackupService
     private const string AutomaticShutdownBackupPrefix = "repetitio-auto-shutdown";
     private const int AutomaticBackupRetentionCount = 3;
     private const int DailyBackupRetentionCount = 3;
+    private static readonly SemaphoreSlim RestoreGate = new(1, 1);
     private static readonly TimeSpan AutomaticBackupRetentionWindow = TimeSpan.FromDays(3);
 
     private static readonly JsonSerializerOptions ManifestJsonOptions = new()
@@ -174,10 +175,8 @@ public sealed class RepetitioBackupService : IRepetitioBackupService
     /// <inheritdoc />
     public async Task<BackupImport> ImportAsync(Stream backupStream, CancellationToken cancellationToken = default)
     {
-        using var validatedBackup = await validator.ValidateArchiveAsync(
-            backupStream,
-            await GetCurrentDatabaseSchemaVersionAsync(cancellationToken),
-            cancellationToken);
+        var schemaVersion = await GetCurrentDatabaseSchemaVersionAsync(cancellationToken);
+        using var validatedBackup = await validator.ValidateArchiveAsync(backupStream, schemaVersion, cancellationToken);
 
         if (!validatedBackup.Validation.IsValid)
         {
@@ -194,12 +193,14 @@ public sealed class RepetitioBackupService : IRepetitioBackupService
         {
             await using var importContext = new RepetitioDbContext(new DbContextOptionsBuilder<RepetitioDbContext>()
                 .UseSqlite(CreateUnpooledConnectionString(validatedBackup.DatabasePath)).Options);
-            await importContext.Database.MigrateAsync(cancellationToken);
-            var upgradedValidation = await validator.ValidateDatabaseAsync(validatedBackup.DatabasePath,
-                await GetCurrentDatabaseSchemaVersionAsync(cancellationToken),
-                CreateManifest(DateTimeOffset.UtcNow, await GetCurrentDatabaseSchemaVersionAsync(cancellationToken)), cancellationToken);
-            if (!upgradedValidation.IsValid)
-                return new BackupImport { Imported = false, Message = upgradedValidation.Message, Validation = upgradedValidation };
+            if ((await importContext.Database.GetPendingMigrationsAsync(cancellationToken)).Any())
+            {
+                await importContext.Database.MigrateAsync(cancellationToken);
+                var upgradedValidation = await validator.ValidateDatabaseAsync(validatedBackup.DatabasePath,
+                    schemaVersion, CreateManifest(DateTimeOffset.UtcNow, schemaVersion), cancellationToken);
+                if (!upgradedValidation.IsValid)
+                    return new BackupImport { Imported = false, Message = upgradedValidation.Message, Validation = upgradedValidation };
+            }
         }
         catch (Exception exception) when (exception is SqliteException or DbUpdateException or InvalidOperationException)
         {
@@ -207,25 +208,30 @@ public sealed class RepetitioBackupService : IRepetitioBackupService
                 Validation = BackupValidationResult.Invalid("Backup migration failed: " + exception.Message) };
         }
 
-        await using var preImportBackup = await ExportFileAsync(cancellationToken);
-        var backupDirectory = GetBackupDirectoryPath();
-        Directory.CreateDirectory(backupDirectory);
-
-        var preImportPath = Path.Combine(
-            backupDirectory,
-            CreateBackupFileName("repetitio-pre-import", DateTimeOffset.UtcNow));
-
-        await PersistArchiveAsync(preImportBackup.Contents, preImportPath, cancellationToken);
-
-        RestoreDatabaseFromFile(validatedBackup.DatabasePath);
-
-        return new BackupImport
+        await RestoreGate.WaitAsync(cancellationToken);
+        try
         {
-            Imported = true,
-            Message = "Backup imported successfully.",
-            PreImportBackupFileName = Path.GetFileName(preImportPath),
-            Validation = validatedBackup.Validation
-        };
+            var backupDirectory = GetBackupDirectoryPath();
+            Directory.CreateDirectory(backupDirectory);
+            var preImportPath = Path.Combine(backupDirectory, CreateBackupFileName("repetitio-pre-import", DateTimeOffset.UtcNow));
+            await using (var preImportBackup = await ExportFileAsync(cancellationToken))
+                await PersistArchiveAsync(preImportBackup.Contents, preImportPath, cancellationToken);
+
+            cancellationToken.ThrowIfCancellationRequested();
+            RestoreDatabaseFromFile(validatedBackup.DatabasePath);
+
+            return new BackupImport
+            {
+                Imported = true,
+                Message = "Backup imported successfully.",
+                PreImportBackupFileName = Path.GetFileName(preImportPath),
+                Validation = validatedBackup.Validation
+            };
+        }
+        finally
+        {
+            RestoreGate.Release();
+        }
     }
 
     /// <summary>

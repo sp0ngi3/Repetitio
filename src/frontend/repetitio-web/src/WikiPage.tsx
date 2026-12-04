@@ -28,7 +28,7 @@ import { WikiLearningPlayer, WikiProgressSummary, WikiReviewDashboard, WikiBranc
 import type { WikiStudyItem } from "./WikiLearning";
 import { renderWikiMarkdown as renderMarkdown, renderWikiMarkdownHtml, type MarkdownHeading } from "./wikiMarkdown";
 import { printableMathStyles } from "./math";
-import { parseWikiBatchImport, parseWikiSourcesJson, parseWikiQuizJson, parseWikiFlashcardJson, wikiLearningContainer } from "./wikiImport";
+import { getWikiBatchImageSources, parseWikiBatchImport, parseWikiSourcesJson, parseWikiQuizJson, parseWikiFlashcardJson, wikiLearningContainer } from "./wikiImport";
 import { WikiJsonEditor } from "./WikiJsonEditor";
 import { WikiPracticeEditor } from "./WikiPracticeEditor";
 import { FileJson, ListChecks, Workflow, ListTree, Check, Star, ChevronDown, ChevronRight } from "lucide-react";
@@ -309,6 +309,8 @@ export function WikiPage({ focusPageId, focusStudyKind }: {
   const [form, setForm] = useState<WikiForm>(emptyWikiForm);
   const [batchParentId, setBatchParentId] = useState("");
   const [batchJson, setBatchJson] = useState(sampleImport);
+  const [batchAssets, setBatchAssets] = useState<ReadonlyMap<string, File> | null>(null);
+  const [batchImagePreview, setBatchImagePreview] = useState<{ json: string; urls: string[] } | null>(null);
   const [batchFileName, setBatchFileName] = useState<string | null>(null);
   const [batchResult, setBatchResult] = useState<string | null>(null);
   const [showImportStructure, setShowImportStructure] = useState(false);
@@ -583,18 +585,48 @@ export function WikiPage({ focusPageId, focusStudyKind }: {
 
   async function handleBatchImport(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isSaving) return;
     setIsSaving(true);
     setError(null);
     setBatchResult(null);
 
     try {
-      const pagesToImport = parseWikiBatchImport(batchJson);
+      const { urls, assets } = getWikiBatchImageSources(batchJson);
+      const files = assets.map(path => {
+        const file = batchAssets?.get(path);
+        if (!file) throw new Error(`Missing ZIP image: ${path}. Choose a ZIP containing this path.`);
+        return { path, file };
+      });
+      if (urls.length && batchImagePreview?.json !== batchJson) {
+        setBatchImagePreview({ json: batchJson, urls });
+        return;
+      }
+
+      const imageIds = new Map<string, string>();
+      for (const url of urls) {
+        try {
+          const image = await importWikiImageUrl(url, true);
+          imageIds.set(url, image.id);
+        } catch (failure) {
+          throw new Error(`Could not import image ${url}. ${failure instanceof Error ? failure.message : "Download failed."} Fix or remove its image block, or retry.`);
+        }
+      }
+      for (const { path, file } of files) {
+        try {
+          const image = await uploadWikiImage(file);
+          imageIds.set(path, image.id);
+        } catch (failure) {
+          throw new Error(`Could not import ZIP image ${path}. ${failure instanceof Error ? failure.message : "Upload failed."}`);
+        }
+      }
+      const pagesToImport = parseWikiBatchImport(batchJson, source => imageIds.get(source) ?? "");
 
       const result = await importWikiPages({
         parentId: batchParentId || null,
         pages: pagesToImport
       });
       const firstImported = result.rootPages[0] ?? null;
+      setBatchImagePreview(null);
       setBatchResult(`Imported ${result.importedCount} wiki pages.`);
       setView(firstImported ? "article" : "explore");
 
@@ -619,17 +651,26 @@ export function WikiPage({ focusPageId, focusStudyKind }: {
     setError(null);
     setBatchResult(null);
 
-    if (!file.name.toLowerCase().endsWith(".json")) {
-      setError("Please choose a .json file.");
+    const extension = file.name.split(".").at(-1)?.toLowerCase();
+    if (extension !== "json" && extension !== "zip") {
+      setError("Please choose a .json or .zip file.");
       return;
     }
 
+    setIsSaving(true);
     try {
-      setBatchJson(await file.text());
+      const loaded = extension === "zip"
+        ? await (await import("./wikiZipImport")).readWikiZip(file)
+        : { json: await file.text(), assets: null };
+      setBatchJson(loaded.json);
+      setBatchAssets(loaded.assets);
+      setBatchImagePreview(null);
       setBatchFileName(file.name);
       setBatchResult(`Loaded ${file.name}. Review the JSON and import when ready.`);
-    } catch {
-      setError("Unable to read the selected JSON file.");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Unable to read the selected file.");
+    } finally {
+      setIsSaving(false);
     }
   }
 
@@ -831,7 +872,9 @@ export function WikiPage({ focusPageId, focusStudyKind }: {
         {view === "import" ? (
           <WikiBatchImport
             batchFileName={batchFileName}
+            assetCount={batchAssets?.size}
             batchJson={batchJson}
+            imageUrls={batchImagePreview?.json === batchJson ? batchImagePreview.urls : []}
             isSaving={isSaving}
             parentId={batchParentId}
             showImportStructure={showImportStructure}
@@ -1653,7 +1696,9 @@ function WikiBatchImport(props: {
   treeNodes: WikiTreeNode[];
   parentId: string;
   batchJson: string;
+  imageUrls: string[];
   batchFileName: string | null;
+  assetCount?: number;
   showImportStructure: boolean;
   isSaving: boolean;
   onBatchFileSelected: (file: File | null) => Promise<void>;
@@ -1672,9 +1717,9 @@ function WikiBatchImport(props: {
           </div>
           <div className="wiki-import-actions">
             <label className="secondary-button file-action-button">
-              Choose JSON
+              Choose JSON or ZIP
               <input
-                accept="application/json,.json"
+                accept=".json,.zip,application/json,application/zip"
                 disabled={props.isSaving}
                 type="file"
                 onChange={(event) => {
@@ -1684,20 +1729,25 @@ function WikiBatchImport(props: {
                 }}
               />
             </label>
-            <button className="secondary-button compact-button" type="button" onClick={props.onToggleImportStructure}>
-              <ActionIcon label="JSON structure" />JSON structure
+            <button className="secondary-button compact-button" type="button"
+              aria-expanded={props.showImportStructure} onClick={props.onToggleImportStructure}>
+              <ActionIcon label="JSON structure" />JSON / ZIP structure
             </button>
             <button className="primary-button compact-button" type="submit" disabled={props.isSaving}>
-              {props.isSaving ? "Importing..." : "Import tree"}
+              {props.isSaving ? "Importing..." : props.imageUrls.length ? "Download images and import" : "Import tree"}
             </button>
           </div>
         </header>
 
+        {props.imageUrls.length ? <p role="status">
+          Download {props.imageUrls.length} {props.imageUrls.length === 1 ? "image" : "images"} from{" "}
+          {[...new Set(props.imageUrls.map(url => new URL(url).hostname))].join(", ")}.
+        </p> : null}
         <div className={props.showImportStructure ? "wiki-import-layout" : "wiki-import-layout without-reference"}>
           <section>
             <label>
               Import under
-              <select value={props.parentId} onChange={(event) => props.onParentChange(event.target.value)}>
+              <select disabled={props.isSaving} value={props.parentId} onChange={(event) => props.onParentChange(event.target.value)}>
                 <option value="">Root repository</option>
                 {props.treeNodes.map((node) => (
                   <option key={node.id} value={node.id}>
@@ -1707,15 +1757,16 @@ function WikiBatchImport(props: {
               </select>
             </label>
             {props.batchFileName ? (
-              <p className="wiki-import-file-note">Loaded file: {props.batchFileName}</p>
+              <p className="wiki-import-file-note">Loaded file: {props.batchFileName}{props.assetCount !== undefined ? ` · ${props.assetCount} packaged images` : ""}</p>
             ) : null}
               <label>
                 JSON tree
                 <span className="wiki-field-hint">
-                contentMarkdown or structured sections: paragraphs, nested lists, steps, tables, code, definitions, checklist, learning blocks, quizQuestions, flashcards, sources, and children.
+                contentMarkdown or structured sections: paragraphs, nested lists, steps, tables, code, definitions, checklist, learning blocks, images (imageId, HTTPS sourceUrl, or ZIP assetPath), quizQuestions, flashcards, sources, and children.
                 </span>
               <textarea
                 className="wiki-import-textarea"
+                disabled={props.isSaving}
                 value={props.batchJson}
                 onChange={(event) => props.onBatchJsonChange(event.target.value)}
               />
@@ -1724,8 +1775,23 @@ function WikiBatchImport(props: {
 
           {props.showImportStructure ? (
             <aside className="wiki-import-reference">
-              <strong>JSON structure</strong>
-              <pre>{sampleImport}</pre>
+              <strong>ZIP structure</strong>
+              <pre>{`book.zip
+├── wiki.json
+└── images/
+    └── chapter-01.webp`}</pre>
+              <p>Put wiki.json at the ZIP root. Use exact, case-sensitive paths with forward slashes.</p>
+              <strong>Example wiki.json</strong>
+              <pre>{JSON.stringify({ pages: [{
+                title: "Probability",
+                children: [{ title: "Chapter 1", sections: [{ heading: "Conditional probability", blocks: [
+                  { type: "image", assetPath: "images/chapter-01.webp", alt: "Probability tree", caption: "Figure 1, p. 12" }
+                ] }] }]
+              }] }, null, 2)}</pre>
+              <details>
+                <summary>Full JSON template</summary>
+                <pre>{sampleImport}</pre>
+              </details>
             </aside>
           ) : null}
         </div>
@@ -1927,6 +1993,9 @@ function buildPrintableWikiDocument(title: string, pages: WikiPageRecord[]) {
     h1 { margin: 0 0 10px; border-bottom: 1px solid #a2a9b1; font-size: 28pt; font-weight: 400; }
     h2, h3, h4, h5 { border-bottom: 1px solid #a2a9b1; margin: 24px 0 8px; padding-bottom: 3px; font-weight: 400; }
     p { margin: 0 0 12px; }
+    .wiki-imported-figure { break-inside: avoid; margin: 14px auto; text-align: center; }
+    .wiki-imported-figure img { max-width: 100%; max-height: 15cm; object-fit: contain; }
+    .wiki-imported-figure > p + p { color: #54595d; font-size: 10pt; }
     .path { color: #54595d; font: 9pt/1.3 Arial, sans-serif; }
     .lead { font-size: 13pt; }
     img { display: block; max-width: 100%; height: auto; margin: 14px auto; border: 1px solid #a2a9b1; }

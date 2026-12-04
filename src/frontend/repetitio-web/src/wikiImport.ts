@@ -6,7 +6,38 @@ interface WikiImportTable {
   rows?: Array<string[] | Record<string, unknown>>;
 }
 
-export function parseWikiBatchImport(contents: string): ImportWikiPageNodeRequest[] {
+type ResolveImage = (source: string) => string;
+
+export function getWikiAssetMediaType(path: string) {
+  const extension = path.split(".").at(-1)?.toLowerCase();
+  if (extension === "png") return "image/png";
+  if (extension === "jpg" || extension === "jpeg") return "image/jpeg";
+  if (extension === "webp") return "image/webp";
+  if (extension === "gif") return "image/gif";
+  return undefined;
+}
+
+export function isWikiAssetPath(path: string) {
+  return path.startsWith("images/") && !/[\\:<>"|?*\x00-\x1f]/.test(path)
+    && path.split("/").every(part => !!part && part !== "." && part !== "..");
+}
+
+export function getWikiBatchImageSources(contents: string) {
+  const urls = new Set<string>();
+  const assets = new Set<string>();
+  parseWikiBatchImport(contents, source => {
+    if (source.startsWith("images/")) {
+      assets.add(source);
+    } else {
+      urls.add(source);
+      if (urls.size > 12) throw new Error("A batch can download at most 12 distinct images.");
+    }
+    return "00000000-0000-0000-0000-000000000000";
+  });
+  return { urls: [...urls], assets: [...assets] };
+}
+
+export function parseWikiBatchImport(contents: string, resolveImage?: ResolveImage): ImportWikiPageNodeRequest[] {
   let parsed: unknown;
 
   try {
@@ -25,10 +56,10 @@ export function parseWikiBatchImport(contents: string): ImportWikiPageNodeReques
     throw new Error("JSON must contain a non-empty pages array, or be a non-empty array of pages.");
   }
 
-  return rawPages.map((page, index) => normalizeImportedWikiPage(page, `pages[${index}]`));
+  return rawPages.map((page, index) => normalizeImportedWikiPage(page, `pages[${index}]`, resolveImage));
 }
 
-function normalizeImportedWikiPage(value: unknown, path: string): ImportWikiPageNodeRequest {
+function normalizeImportedWikiPage(value: unknown, path: string, resolveImage?: ResolveImage): ImportWikiPageNodeRequest {
   if (!isRecord(value)) {
     throw new Error(`${path} must be a JSON object.`);
   }
@@ -36,9 +67,9 @@ function normalizeImportedWikiPage(value: unknown, path: string): ImportWikiPage
   const title = readRequiredWikiString(value, "title", path);
   const leadParagraphs = readWikiStringArray(value.lead, `${path}.lead`);
   const rawContentMarkdown = readOptionalWikiString(value.contentMarkdown);
-  const contentMarkdown = rawContentMarkdown || buildWikiArticleMarkdown(value, leadParagraphs);
+  const contentMarkdown = rawContentMarkdown || buildWikiArticleMarkdown(value, leadParagraphs, resolveImage);
   const children = Array.isArray(value.children)
-    ? value.children.map((child, index) => normalizeImportedWikiPage(child, `${path}.children[${index}]`))
+    ? value.children.map((child, index) => normalizeImportedWikiPage(child, `${path}.children[${index}]`, resolveImage))
     : undefined;
 
   return {
@@ -230,7 +261,7 @@ function readWikiFlashcards(value: unknown, path: string): WikiFlashcardRequest[
   });
 }
 
-function buildWikiArticleMarkdown(page: Record<string, unknown>, leadParagraphs: string[]) {
+function buildWikiArticleMarkdown(page: Record<string, unknown>, leadParagraphs: string[], resolveImage?: ResolveImage) {
   const chunks: string[] = [];
   const infoboxMarkdown = renderWikiInfobox(page.infobox, "infobox");
 
@@ -242,11 +273,11 @@ function buildWikiArticleMarkdown(page: Record<string, unknown>, leadParagraphs:
     chunks.push(leadParagraphs.join("\n\n"));
   }
 
-  chunks.push(...renderWikiContentBlocks(page, "page"));
+  chunks.push(...renderWikiContentBlocks(page, "page", resolveImage));
 
   const sections = Array.isArray(page.sections) ? page.sections : [];
   sections.forEach((section, index) => {
-    chunks.push(renderWikiSection(section, `sections[${index}]`, 2));
+    chunks.push(renderWikiSection(section, `sections[${index}]`, 2, resolveImage));
   });
 
   const seeAlso = readWikiStringArray(page.seeAlso, "seeAlso");
@@ -272,7 +303,7 @@ function buildWikiArticleMarkdown(page: Record<string, unknown>, leadParagraphs:
   return chunks.filter(Boolean).join("\n\n");
 }
 
-function renderWikiSection(value: unknown, path: string, fallbackLevel: number): string {
+function renderWikiSection(value: unknown, path: string, fallbackLevel: number, resolveImage?: ResolveImage): string {
   if (!isRecord(value)) {
     throw new Error(`${path} must be a JSON object.`);
   }
@@ -284,17 +315,17 @@ function renderWikiSection(value: unknown, path: string, fallbackLevel: number):
 
   const level = clampHeadingLevel(readOptionalWikiNumber(value.level) ?? fallbackLevel);
   const chunks = [`${"#".repeat(level)} ${heading}`];
-  chunks.push(...renderWikiContentBlocks(value, path));
+  chunks.push(...renderWikiContentBlocks(value, path, resolveImage));
 
   const sections = Array.isArray(value.sections) ? value.sections : [];
   sections.forEach((section, index) => {
-    chunks.push(renderWikiSection(section, `${path}.sections[${index}]`, Math.min(level + 1, 4)));
+    chunks.push(renderWikiSection(section, `${path}.sections[${index}]`, Math.min(level + 1, 4), resolveImage));
   });
 
   return chunks.filter(Boolean).join("\n\n");
 }
 
-function renderWikiContentBlocks(value: Record<string, unknown>, path: string) {
+function renderWikiContentBlocks(value: Record<string, unknown>, path: string, resolveImage?: ResolveImage) {
   const chunks: string[] = [];
   const text = readOptionalWikiString(value.text);
   const paragraphs = readWikiStringArray(value.paragraphs, `${path}.paragraphs`);
@@ -338,13 +369,13 @@ function renderWikiContentBlocks(value: Record<string, unknown>, path: string) {
   if (value.takeaways != null) chunks.push(wikiLearningContainer("takeaways", "Key takeaways", renderWikiList(value.takeaways, `${path}.takeaways`)));
 
   blocks.forEach((block, index) => {
-    chunks.push(renderWikiBlock(block, `${path}.blocks[${index}]`));
+    chunks.push(renderWikiBlock(block, `${path}.blocks[${index}]`, resolveImage));
   });
 
   return chunks.filter(Boolean);
 }
 
-function renderWikiBlock(value: unknown, path: string): string {
+function renderWikiBlock(value: unknown, path: string, resolveImage?: ResolveImage): string {
   if (typeof value === "string") {
     return value;
   }
@@ -356,7 +387,7 @@ function renderWikiBlock(value: unknown, path: string): string {
   const type = readOptionalWikiString(value.type).toLowerCase();
 
   if (type === "heading" || type === "section") {
-    return renderWikiSection(value, path, 2);
+    return renderWikiSection(value, path, 2, resolveImage);
   }
 
   if (type === "quote") {
@@ -381,11 +412,31 @@ function renderWikiBlock(value: unknown, path: string): string {
   }
 
   if (type === "image") {
-    const id = readRequiredWikiString(value, "imageId", path);
+    const source = readOptionalWikiString(value.sourceUrl);
+    const localId = readOptionalWikiString(value.imageId);
+    const assetPath = readOptionalWikiString(value.assetPath);
+    if ([source, localId, assetPath].filter(Boolean).length !== 1) {
+      throw new Error(`${path} requires exactly one of imageId, sourceUrl or assetPath.`);
+    }
+    if (assetPath && (!isWikiAssetPath(assetPath) || !getWikiAssetMediaType(assetPath))) {
+      throw new Error(`${path}.assetPath must point to a PNG, JPEG, WEBP or GIF under images/.`);
+    }
+    let url: URL | null = null;
+    if (source) {
+      try { url = new URL(source); } catch { /* Report the invalid field below. */ }
+    }
+    if (source && (!url || url.protocol !== "https:" || url.username || url.password)) {
+      throw new Error(`${path}.sourceUrl must be an HTTPS image URL without credentials.`);
+    }
+    if (url) url.hash = "";
+    const externalImage = url?.href || assetPath;
+    if (externalImage && !resolveImage) throw new Error(`${path} must be resolved by the Wiki batch importer.`);
+    const id = externalImage && resolveImage ? resolveImage(externalImage) : localId;
     if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(id)) throw new Error(`${path}.imageId must be an existing local image ID.`);
     const alt = readOptionalWikiString(value.alt).replace(/[\r\n]/g, " ").replace(/[\\[\]]/g, "\\$&");
     const caption = readOptionalWikiString(value.caption);
-    return `![${alt}](wiki-image:${id})${caption ? "\n\n" + caption : ""}`;
+    const imageMarkdown = `![${alt}](wiki-image:${id})${caption ? "\n\n" + caption : ""}`;
+    return externalImage ? wikiLearningContainer("image-figure", "", imageMarkdown) : imageMarkdown;
   }
 
   if (type === "definitions") return renderWikiDefinitions(value.items, `${path}.items`);
@@ -412,7 +463,7 @@ function renderWikiBlock(value: unknown, path: string): string {
     const output = readOptionalWikiString(value.output);
     const explanation = readOptionalWikiString(value.explanation);
     if (input) chunks.push(`**Input:** ${input}`);
-    chunks.push(...renderWikiContentBlocks(value, path));
+    chunks.push(...renderWikiContentBlocks(value, path, resolveImage));
     if (output) chunks.push(`**Output:** ${output}`);
     if (explanation) chunks.push(explanation);
     if (!chunks.length) throw new Error(`${path} must contain text, paragraphs, steps, code, or blocks.`);
@@ -470,7 +521,8 @@ export function wikiLearningContainer(kind: string, title: string, body: string)
   // A longer outer fence keeps nested hints and examples inside their parent block.
   const longestFence = body.split("\n").reduce((longest, line) => Math.max(longest, line.match(/^\s*(:{3,})/)?.[1].length ?? 0), 2);
   const fence = ":".repeat(longestFence + 1);
-  return `${fence}${kind} ${title.replace(/\s+/g, " ")}\n\n${body}\n\n${fence}`;
+  const label = title.trim().replace(/\s+/g, " ");
+  return `${fence}${kind}${label ? " " + label : ""}\n\n${body}\n\n${fence}`;
 }
 
 function renderWikiInfobox(value: unknown, path: string) {
