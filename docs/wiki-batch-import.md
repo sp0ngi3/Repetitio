@@ -34,7 +34,7 @@ book.zip
 }
 ```
 
-Paths are case-sensitive and use forward slashes. Each image block accepts one of `assetPath`, `sourceUrl` or `imageId`. The browser reads the ZIP locally and uploads the referenced illustrations before creating the pages. Imports keep the existing SQLite image storage, deduplication and backup format. Package limits are 128 MiB compressed, 250 entries, 4 MiB for wiki.json, 10 MiB per image and 120 MiB total for uncompressed images.
+Paths are case-sensitive and use forward slashes. Each image block accepts one of `assetPath`, `sourceUrl` or `imageId`. The browser indexes the ZIP locally, then extracts and uploads the referenced illustrations one at a time before creating the pages. There is no app-level entry-count or combined size limit for the ZIP. Each image can be up to 10 MiB, and `wiki.json` can be up to 4 MiB. Imports keep the existing SQLite image storage, deduplication and backup format.
 
 ## Compatibility and Storage
 

@@ -310,7 +310,8 @@ export function WikiPage({ focusPageId, focusStudyKind }: {
   const [form, setForm] = useState<WikiForm>(emptyWikiForm);
   const [batchParentId, setBatchParentId] = useState("");
   const [batchJson, setBatchJson] = useState(sampleImport);
-  const [batchAssets, setBatchAssets] = useState<ReadonlyMap<string, File> | null>(null);
+  const [batchAssets, setBatchAssets] = useState<ReadonlyMap<string, () => Promise<File>> | null>(null);
+  const [batchAssetProgress, setBatchAssetProgress] = useState<{ completed: number; total: number } | null>(null);
   const [batchImagePreview, setBatchImagePreview] = useState<{ json: string; urls: string[] } | null>(null);
   const [batchFileName, setBatchFileName] = useState<string | null>(null);
   const [batchResult, setBatchResult] = useState<string | null>(null);
@@ -594,9 +595,9 @@ export function WikiPage({ focusPageId, focusStudyKind }: {
     try {
       const { urls, assets } = getWikiBatchImageSources(batchJson);
       const files = assets.map(path => {
-        const file = batchAssets?.get(path);
-        if (!file) throw new Error(`Missing ZIP image: ${path}. Choose a ZIP containing this path.`);
-        return { path, file };
+        const readFile = batchAssets?.get(path);
+        if (!readFile) throw new Error(`Missing ZIP image: ${path}. Choose a ZIP containing this path.`);
+        return { path, readFile };
       });
       if (urls.length && batchImagePreview?.json !== batchJson) {
         setBatchImagePreview({ json: batchJson, urls });
@@ -612,10 +613,12 @@ export function WikiPage({ focusPageId, focusStudyKind }: {
           throw new Error(`Could not import image ${url}. ${failure instanceof Error ? failure.message : "Download failed."} Fix or remove its image block, or retry.`);
         }
       }
-      for (const { path, file } of files) {
+      if (files.length) setBatchAssetProgress({ completed: 0, total: files.length });
+      for (const [index, { path, readFile }] of files.entries()) {
         try {
-          const image = await uploadWikiImage(file);
+          const image = await uploadWikiImage(await readFile());
           imageIds.set(path, image.id);
+          setBatchAssetProgress({ completed: index + 1, total: files.length });
         } catch (failure) {
           throw new Error(`Could not import ZIP image ${path}. ${failure instanceof Error ? failure.message : "Upload failed."}`);
         }
@@ -640,6 +643,7 @@ export function WikiPage({ focusPageId, focusStudyKind }: {
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to import wiki pages.");
     } finally {
+      setBatchAssetProgress(null);
       setIsSaving(false);
     }
   }
@@ -874,6 +878,7 @@ export function WikiPage({ focusPageId, focusStudyKind }: {
           <WikiBatchImport
             batchFileName={batchFileName}
             assetCount={batchAssets?.size}
+            assetProgress={batchAssetProgress}
             batchJson={batchJson}
             imageUrls={batchImagePreview?.json === batchJson ? batchImagePreview.urls : []}
             isSaving={isSaving}
@@ -1728,6 +1733,7 @@ function WikiBatchImport(props: {
   imageUrls: string[];
   batchFileName: string | null;
   assetCount?: number;
+  assetProgress: { completed: number; total: number } | null;
   showImportStructure: boolean;
   isSaving: boolean;
   onBatchFileSelected: (file: File | null) => Promise<void>;
@@ -1768,6 +1774,10 @@ function WikiBatchImport(props: {
           </div>
         </header>
 
+        {props.assetProgress ? <p role="status">
+          ZIP images uploaded: {props.assetProgress.completed} / {props.assetProgress.total}
+          <progress aria-label="ZIP image upload progress" value={props.assetProgress.completed} max={props.assetProgress.total} />
+        </p> : null}
         {props.imageUrls.length ? <p role="status">
           Download {props.imageUrls.length} {props.imageUrls.length === 1 ? "image" : "images"} from{" "}
           {[...new Set(props.imageUrls.map(url => new URL(url).hostname))].join(", ")}.

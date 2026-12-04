@@ -2,11 +2,8 @@ import { BlobReader, ZipReader, type FileEntry } from "@zip.js/zip.js";
 import { getWikiAssetMediaType, getWikiBatchImageSources, isWikiAssetPath } from "./wikiImport";
 
 const mib = 1024 * 1024;
-const maxZipBytes = 128 * mib;
-const maxAssetsBytes = 120 * mib;
 const maxImageBytes = 10 * mib;
 const maxJsonBytes = 4 * mib;
-const maxEntries = 250;
 
 async function readEntry(entry: FileEntry, limit: number): Promise<ArrayBuffer[]> {
   const chunks: ArrayBuffer[] = [];
@@ -25,15 +22,12 @@ async function readEntry(entry: FileEntry, limit: number): Promise<ArrayBuffer[]
 }
 
 export async function readWikiZip(file: Blob) {
-  if (file.size > maxZipBytes) throw new Error("Wiki ZIP files can be at most 128 MiB.");
   const reader = new ZipReader(new BlobReader(file));
   try {
     let manifest: FileEntry | undefined;
-    const images = new Map<string, { entry: FileEntry; type: string }>();
+    const assets = new Map<string, () => Promise<File>>();
     const names = new Set<string>();
-    let totalBytes = 0;
     for await (const entry of reader.getEntriesGenerator()) {
-      if (names.size >= maxEntries) throw new Error("A Wiki ZIP can contain at most 250 entries.");
       const path = entry.filename;
       if (names.has(path)) throw new Error(`Duplicate ZIP entry: ${path}.`);
       names.add(path);
@@ -54,24 +48,19 @@ export async function readWikiZip(file: Blob) {
       if (entry.uncompressedSize <= 0 || entry.uncompressedSize > maxImageBytes) {
         throw new Error(`ZIP image must be nonempty and at most 10 MiB: ${path}.`);
       }
-      totalBytes += entry.uncompressedSize;
-      if (totalBytes > maxAssetsBytes) throw new Error("ZIP images can total at most 120 MiB.");
-      images.set(path, { entry, type });
+      const name = path.split("/").at(-1)!;
+      assets.set(path, async () => new File(await readEntry(entry, maxImageBytes), name, { type }));
     }
     if (!manifest) throw new Error("The ZIP must contain wiki.json at its root.");
     const json = await new Blob(await readEntry(manifest, maxJsonBytes)).text();
     const sources = getWikiBatchImageSources(json);
     for (const path of sources.assets) {
-      if (!images.has(path)) throw new Error(`Missing ZIP image: ${path}.`);
+      if (!assets.has(path)) throw new Error(`Missing ZIP image: ${path}.`);
     }
 
-    const assets = new Map<string, File>();
-    for (const [path, { entry, type }] of images) {
-      const name = path.split("/").at(-1)!;
-      assets.set(path, new File(await readEntry(entry, maxImageBytes), name, { type }));
-    }
     return { json, assets };
   } finally {
+    // BlobReader uses random-access slices, so closing the reader does not invalidate entry reads.
     await reader.close();
   }
 }

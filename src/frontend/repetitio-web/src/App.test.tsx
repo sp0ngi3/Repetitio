@@ -1870,7 +1870,8 @@ describe("App", () => {
     const json = JSON.stringify({ pages: [{ title: "Probability", blocks: [{ type: "image", assetPath: path, alt: "Probability tree" }] }] });
     const asset = new File(["image bytes"], "chapter-01.png", { type: "image/png" });
     const zip = await import("./wikiZipImport");
-    const read = vi.spyOn(zip, "readWikiZip").mockResolvedValueOnce({ json, assets: new Map([[path, asset]]) });
+    const readAsset = vi.fn().mockResolvedValue(asset);
+    const read = vi.spyOn(zip, "readWikiZip").mockResolvedValueOnce({ json, assets: new Map([[path, readAsset]]) });
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Wiki" }));
     fireEvent.click(await screen.findByRole("button", { name: "Batch import" }));
@@ -1879,6 +1880,7 @@ describe("App", () => {
     expect(screen.getByText(/book\.zip/)).toHaveTextContent("wiki.json");
     fireEvent.change(screen.getByLabelText("Choose JSON or ZIP"), { target: { files: [new File([], "book.zip")] } });
     expect(await screen.findByText(/Loaded file: book.zip/)).toBeInTheDocument();
+    expect(readAsset).not.toHaveBeenCalled();
     expect(uploadWikiImage).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Import tree" }));
     await waitFor(() => expect(importWikiPages).toHaveBeenCalledTimes(1));
