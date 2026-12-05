@@ -121,7 +121,8 @@ export function importWikiImageUrl(url: string, httpsOnly?: boolean): Promise<Wi
  * @returns Dashboard metrics and recent practice data.
  */
 export function getDashboard(): Promise<Dashboard> {
-  return requestJson<Dashboard>("/api/dashboard");
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  return requestJson<Dashboard>(`/api/dashboard?timeZone=${encodeURIComponent(timeZone)}`);
 }
 
 /**

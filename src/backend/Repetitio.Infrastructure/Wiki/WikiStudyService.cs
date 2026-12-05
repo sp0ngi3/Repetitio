@@ -59,6 +59,24 @@ public sealed class WikiStudyService(RepetitioDbContext db)
         return new WikiStudyOverview(interval, results, history);
     }
 
+    public async Task<(int Due, int NeverPracticed)> GetReviewCountsAsync(DateTime now)
+    {
+        var pages = (await PageMetadataQuery().ToListAsync()).ToDictionary(page => page.Id);
+        var quizPages = await db.WikiQuizQuestions.Select(question => question.WikiPageId).Distinct().ToListAsync();
+        var cardPages = await db.WikiFlashcards.Select(card => card.WikiPageId).Distinct().ToListAsync();
+        var progress = await db.WikiStudyProgress.AsNoTracking().ToDictionaryAsync(state => (state.WikiPageId, state.Kind));
+        var interval = await GetIntervalAsync();
+        var due = 0;
+        var never = 0;
+        foreach (var (pageId, kind) in quizPages.Select(id => (id, "quiz")).Concat(cardPages.Select(id => (id, "flashcard"))))
+        {
+            if (!pages.TryGetValue(pageId, out var page) || !IsEnabled(page, pages)) continue;
+            if (!progress.TryGetValue((pageId, kind), out var state)) never++;
+            else if (state.LastCompletedAt?.AddDays(page.ReviewIntervalDays ?? interval) <= now) due++;
+        }
+        return (due, never);
+    }
+
     public async Task<string?> SaveAsync(SaveWikiStudyRequest request)
     {
         if (request.Id == Guid.Empty || request.Answers is null || request.Answers.Count is 0 or > 5000)

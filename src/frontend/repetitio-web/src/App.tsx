@@ -7,6 +7,7 @@ import { FlashcardsPage } from "./FlashcardsPage";
 import { NotesCompanion, NotesPage } from "./NotesPage";
 import { SystemDesignPage } from "./SystemDesignPage";
 import { WikiArticleOverview } from "./WikiArticleOverview";
+import { DashboardActivity } from "./DashboardActivity";
 import { WikiReviewSettings } from "./WikiLearning";
 import { AppFooter, AppHeader, appPages, type AppPage } from "./AppChrome";
 import { PwaUpdateNotice } from "./PwaUpdateNotice";
@@ -104,6 +105,22 @@ export function App() {
 
   useEffect(() => {
     void refreshData();
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    function refreshWikiMetrics() {
+      void getDashboard().then(next => {
+        if (active) setDashboard(next);
+      }).catch(() => {
+        if (active) reloadAfterReconnect.current = true;
+      });
+    }
+    window.addEventListener("wiki-study-updated", refreshWikiMetrics);
+    return () => {
+      active = false;
+      window.removeEventListener("wiki-study-updated", refreshWikiMetrics);
+    };
   }, []);
 
   useEffect(() => {
@@ -348,10 +365,12 @@ function OverviewPage(props: OverviewPageProps) {
       </button>
       <section className="metric-grid" aria-label="Learning metrics">
         <Metric label="Practices today" value={props.dashboard?.practicesToday ?? 0} icon={Activity} />
-        <Metric label="This week" value={props.dashboard?.practicesThisWeek ?? 0} icon={CalendarDays} />
+        <Metric label="Last 7 days" value={props.dashboard?.practicesThisWeek ?? 0} icon={CalendarDays} />
         <Metric label="Due reviews" value={props.dashboard?.dueReviewCount ?? 0} icon={History} />
         <Metric label="Never practiced" value={props.dashboard?.neverPracticedCount ?? 0} icon={CircleDashed} />
       </section>
+
+      <DashboardActivity dashboard={props.dashboard} />
 
       <section className="dashboard-focus-grid" aria-label="Daily interview focus">
         <section className="panel data-panel" aria-labelledby="today-plan-title">
@@ -481,8 +500,11 @@ function OverviewPage(props: OverviewPageProps) {
             ))}
           </ul>
         ) : (
-          <p className="empty-state">No items are due for review yet.</p>
+          props.dashboard?.wikiDueReviewCount ? null : <p className="empty-state">No items are due for review yet.</p>
         )}
+        {props.dashboard?.wikiDueReviewCount ? <p className="muted-copy">
+          {props.dashboard.wikiDueReviewCount} due in Wiki → Reviews
+        </p> : null}
       </section>
     </>
   );

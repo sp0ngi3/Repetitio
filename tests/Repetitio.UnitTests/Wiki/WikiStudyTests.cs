@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.DependencyInjection;
 using Repetitio.Application.Wiki;
+using Repetitio.Application.Dashboard;
 using Repetitio.Api.Endpoints;
 using Repetitio.Domain.LearningItems;
 using Repetitio.Domain.Wiki;
@@ -20,6 +21,46 @@ namespace Repetitio.UnitTests.Wiki;
 
 public sealed class WikiStudyTests
 {
+    [Fact]
+    public async Task DashboardCountsMixedWikiPracticeOnceAndIncludesWikiReviewModes()
+    {
+        await using var fixture = await DatabaseFixture.CreateAsync();
+        var db = fixture.Db;
+        var page = CreatePage("Practice", "practice", 1);
+        page.ReviewIntervalDays = 1;
+        page.Flashcards.Add(new() { Id = Guid.NewGuid(), Front = "Question", Back = "Answer" });
+        db.WikiPages.Add(page);
+        var now = DateTime.UtcNow;
+        db.WikiStudySessions.Add(new()
+        {
+            Id = Guid.NewGuid(),
+            CompletedAt = now,
+            Answers = [
+                new() { Id = Guid.NewGuid(), WikiPageId = page.Id, ItemId = page.QuizQuestions.Single().Id, Kind = "quiz" },
+                new() { Id = Guid.NewGuid(), WikiPageId = page.Id, ItemId = page.Flashcards.Single().Id, Kind = "flashcard" }
+            ]
+        });
+        db.WikiStudyProgress.Add(new()
+        {
+            WikiPageId = page.Id, Kind = "quiz", LastPracticedAt = now.AddDays(-2), LastCompletedAt = now.AddDays(-2)
+        });
+        await db.SaveChangesAsync();
+
+        var endpoint = typeof(DashboardEndpoints).GetMethod("GetDashboardAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var result = await (Task<IResult>)endpoint.Invoke(null, [db, new WikiStudyService(db), "Europe/Berlin"])!;
+        var dashboard = Assert.IsType<DashboardResponse>(((IValueHttpResult)result).Value);
+        Assert.Equal(1, dashboard.PracticesThisWeek);
+        Assert.Equal(28, dashboard.Activity.Count);
+        var day = Assert.Single(dashboard.Activity, day => day.Wiki > 0);
+        Assert.Equal(1, day.Wiki);
+        Assert.Equal(1, day.WikiQuizAnswers);
+        Assert.Equal(1, day.WikiFlashcardAnswers);
+        Assert.Equal(1, dashboard.WikiDueReviewCount);
+        Assert.Equal(1, dashboard.WikiNeverPracticedCount);
+        Assert.Equal(1, dashboard.DueReviewCount);
+        Assert.Equal(1, dashboard.NeverPracticedCount);
+    }
+
     [Fact]
     public async Task BatchImportAcceptsMoreThanFiveHundredPages()
     {

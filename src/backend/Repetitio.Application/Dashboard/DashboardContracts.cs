@@ -8,6 +8,9 @@ namespace Repetitio.Application.Dashboard;
 /// </summary>
 public sealed record DashboardResponse
 {
+    public IReadOnlyCollection<DashboardPracticeDay> Activity { get; init; } = [];
+    public int WikiDueReviewCount { get; init; }
+    public int WikiNeverPracticedCount { get; init; }
     /// <summary>
     /// Gets the number of practice sessions created today.
     /// </summary>
@@ -48,6 +51,9 @@ public sealed record DashboardResponse
     /// </summary>
     public required IReadOnlyCollection<PracticeSessionResponse> RecentPractice { get; init; }
 }
+
+public sealed record DashboardPracticeDay(DateOnly Date, int Basics, int Dsa, int Problems,
+    int Flashcards, int Wiki, int WikiQuizAnswers, int WikiFlashcardAnswers);
 
 /// <summary>
 /// Represents a learning item due for review.

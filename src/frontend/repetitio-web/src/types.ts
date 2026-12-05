@@ -319,6 +319,9 @@ export interface PracticeSession {
  * Represents the dashboard overview returned by the API.
  */
 export interface Dashboard {
+  activity?: DashboardPracticeDay[];
+  wikiDueReviewCount?: number;
+  wikiNeverPracticedCount?: number;
   /** Number of sessions created today. */
   practicesToday: number;
   /** Number of sessions created during the last seven days. */
@@ -335,6 +338,17 @@ export interface Dashboard {
   weaknessMap: WeaknessTag[];
   /** Recent practice sessions. */
   recentPractice: PracticeSession[];
+}
+
+export interface DashboardPracticeDay {
+  date: string;
+  basics: number;
+  dsa: number;
+  problems: number;
+  flashcards: number;
+  wiki: number;
+  wikiQuizAnswers: number;
+  wikiFlashcardAnswers: number;
 }
 
 /**

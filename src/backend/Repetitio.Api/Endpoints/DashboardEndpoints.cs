@@ -4,6 +4,7 @@ using Repetitio.Application.Dashboard;
 using Repetitio.Domain.LearningItems;
 using Repetitio.Domain.Practice;
 using Repetitio.Infrastructure.Persistence;
+using Repetitio.Infrastructure.Wiki;
 
 namespace Repetitio.Api.Endpoints;
 
@@ -33,11 +34,11 @@ public static class DashboardEndpoints
     /// </summary>
     /// <param name="dbContext">The database context.</param>
     /// <returns>The dashboard response.</returns>
-    private static async Task<IResult> GetDashboardAsync(RepetitioDbContext dbContext)
+    private static async Task<IResult> GetDashboardAsync(RepetitioDbContext dbContext, WikiStudyService wikiStudy, string? timeZone)
     {
         var now = DateTime.UtcNow;
-        var today = now.Date;
-        var weekStart = today.AddDays(-6);
+        var activity = await GetActivityAsync(dbContext, now, ResolveTimeZone(timeZone));
+        var wikiReviews = await wikiStudy.GetReviewCountsAsync(now);
 
         var openableLearningItemIds = await GetOpenableLearningItemIdsAsync(dbContext);
         var learningItems = await dbContext.LearningItems
@@ -68,10 +69,13 @@ public static class DashboardEndpoints
 
         var response = new DashboardResponse
         {
-            PracticesToday = await dbContext.PracticeSessions.CountAsync(session => session.CreatedAt >= today),
-            PracticesThisWeek = await dbContext.PracticeSessions.CountAsync(session => session.CreatedAt >= weekStart),
-            DueReviewCount = openableLearningItems.Count(item => item.NextReviewAt != null && item.NextReviewAt <= now),
-            NeverPracticedCount = openableLearningItems.Count(item => item.LastPracticedAt == null),
+            Activity = activity,
+            PracticesToday = TotalSessions(activity[^1]),
+            PracticesThisWeek = activity.TakeLast(7).Sum(TotalSessions),
+            DueReviewCount = openableLearningItems.Count(item => item.NextReviewAt != null && item.NextReviewAt <= now) + wikiReviews.Due,
+            NeverPracticedCount = openableLearningItems.Count(item => item.LastPracticedAt == null) + wikiReviews.NeverPracticed,
+            WikiDueReviewCount = wikiReviews.Due,
+            WikiNeverPracticedCount = wikiReviews.NeverPracticed,
             DueReviews = dueReviews.Select(item =>
             {
                 flashcardSessionTargets.TryGetValue(item.Id, out var target);
@@ -83,6 +87,40 @@ public static class DashboardEndpoints
         };
 
         return Results.Ok(response);
+    }
+
+    private static int TotalSessions(DashboardPracticeDay day) =>
+        day.Basics + day.Dsa + day.Problems + day.Flashcards + day.Wiki;
+
+    private static TimeZoneInfo ResolveTimeZone(string? timeZone) =>
+        timeZone is not null && TimeZoneInfo.TryFindSystemTimeZoneById(timeZone, out var found) ? found : TimeZoneInfo.Utc;
+
+    private static async Task<DashboardPracticeDay[]> GetActivityAsync(RepetitioDbContext db, DateTime now, TimeZoneInfo timeZone)
+    {
+        DateOnly LocalDate(DateTime utc) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utc, timeZone));
+        var firstDay = LocalDate(now).AddDays(-27);
+        // A lookback buffer covers time zones that skip midnight when their offset changes.
+        var since = firstDay.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddDays(-1);
+        var practice = await db.PracticeSessions.Where(session => session.CreatedAt >= since && session.CreatedAt <= now)
+            .Select(session => new { session.CreatedAt, session.LearningItem!.Type }).ToListAsync();
+        var wiki = await db.WikiStudySessions.Where(session => session.CompletedAt >= since && session.CompletedAt <= now)
+            .Select(session => new
+            {
+                session.CompletedAt,
+                Quiz = session.Answers.Count(answer => answer.Kind == "quiz"),
+                Cards = session.Answers.Count(answer => answer.Kind == "flashcard")
+            }).ToListAsync();
+        var counts = practice.GroupBy(item => (LocalDate(item.CreatedAt), item.Type))
+            .ToDictionary(group => group.Key, group => group.Count());
+        var wikiByDay = wiki.ToLookup(session => LocalDate(session.CompletedAt));
+        return Enumerable.Range(0, 28).Select(offset =>
+        {
+            var day = firstDay.AddDays(offset);
+            return new DashboardPracticeDay(day, counts.GetValueOrDefault((day, LearningItemType.Basics)),
+                counts.GetValueOrDefault((day, LearningItemType.Dsa)), counts.GetValueOrDefault((day, LearningItemType.SystemDesign)),
+                counts.GetValueOrDefault((day, LearningItemType.Flashcard)), wikiByDay[day].Count(),
+                wikiByDay[day].Sum(session => session.Quiz), wikiByDay[day].Sum(session => session.Cards));
+        }).ToArray();
     }
 
     /// <summary>
