@@ -21,6 +21,22 @@ namespace Repetitio.UnitTests.Wiki;
 public sealed class WikiStudyTests
 {
     [Fact]
+    public async Task BatchImportAcceptsMoreThanFiveHundredPages()
+    {
+        await using var fixture = await DatabaseFixture.CreateAsync();
+        var children = Enumerable.Range(1, 500)
+            .Select(index => new ImportWikiPageNodeRequest { Title = $"Chapter {index}" }).ToArray();
+        var request = new ImportWikiPagesRequest
+        {
+            Pages = [new ImportWikiPageNodeRequest { Title = "Book", Children = children }]
+        };
+        var result = await InvokeWiki("ImportWikiPagesAsync", fixture.Db, request);
+        var response = Assert.IsType<ImportWikiPagesResponse>(((IValueHttpResult)result).Value);
+        Assert.Equal(501, response.ImportedCount);
+        Assert.Equal(501, await fixture.Db.WikiPages.CountAsync());
+    }
+
+    [Fact]
     public async Task DeletingAWikiBranchRemovesOnlyImagesWithNoRemainingArticleReference()
     {
         await using var fixture = await DatabaseFixture.CreateAsync();

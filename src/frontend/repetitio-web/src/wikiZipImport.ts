@@ -3,25 +3,24 @@ import { getWikiAssetMediaType, getWikiBatchImageSources, isWikiAssetPath } from
 
 const mib = 1024 * 1024;
 const maxImageBytes = 10 * mib;
-const maxJsonBytes = 4 * mib;
+const maxZipBytes = 100_000_000_000;
 
-async function readEntry(entry: FileEntry, limit: number): Promise<ArrayBuffer[]> {
-  const chunks: ArrayBuffer[] = [];
+async function readEntry(entry: FileEntry, write: (chunk: Uint8Array) => void): Promise<void> {
   let bytes = 0;
   await entry.getData(new WritableStream<Uint8Array>({
     write(chunk) {
       bytes += chunk.byteLength;
-      if (bytes > limit || bytes > entry.uncompressedSize) {
-        throw new Error(`ZIP entry exceeds its allowed size: ${entry.filename}.`);
+      if (bytes > entry.uncompressedSize) {
+        throw new Error(`ZIP entry exceeds its declared size: ${entry.filename}.`);
       }
-      chunks.push(new Uint8Array(chunk).buffer);
+      write(chunk);
     }
   }), { checkCrc32: true, useWebWorkers: false });
   if (bytes !== entry.uncompressedSize) throw new Error(`Incorrect size for ZIP entry: ${entry.filename}.`);
-  return chunks;
 }
 
 export async function readWikiZip(file: Blob) {
+  if (file.size > maxZipBytes) throw new Error("Wiki ZIP files can be at most 100 GB.");
   const reader = new ZipReader(new BlobReader(file));
   try {
     let manifest: FileEntry | undefined;
@@ -39,7 +38,6 @@ export async function readWikiZip(file: Blob) {
       }
       if (entry.encrypted) throw new Error(`Encrypted ZIP entries are unsupported: ${path}.`);
       if (path === "wiki.json") {
-        if (entry.uncompressedSize > maxJsonBytes) throw new Error("wiki.json can be at most 4 MiB.");
         manifest = entry;
         continue;
       }
@@ -49,10 +47,19 @@ export async function readWikiZip(file: Blob) {
         throw new Error(`ZIP image must be nonempty and at most 10 MiB: ${path}.`);
       }
       const name = path.split("/").at(-1)!;
-      assets.set(path, async () => new File(await readEntry(entry, maxImageBytes), name, { type }));
+      assets.set(path, async () => {
+        const chunks: ArrayBuffer[] = [];
+        await readEntry(entry, chunk => chunks.push(new Uint8Array(chunk).buffer));
+        return new File(chunks, name, { type });
+      });
     }
     if (!manifest) throw new Error("The ZIP must contain wiki.json at its root.");
-    const json = await new Blob(await readEntry(manifest, maxJsonBytes)).text();
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    const chunks: string[] = [];
+    await readEntry(manifest, chunk => chunks.push(decoder.decode(chunk, { stream: true })));
+    chunks.push(decoder.decode());
+    const json = chunks.join("");
+    chunks.length = 0;
     const sources = getWikiBatchImageSources(json);
     for (const path of sources.assets) {
       if (!assets.has(path)) throw new Error(`Missing ZIP image: ${path}.`);

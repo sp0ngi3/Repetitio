@@ -30,7 +30,6 @@ export function getWikiBatchImageSources(contents: string) {
       assets.add(source);
     } else {
       urls.add(source);
-      if (urls.size > 12) throw new Error("A batch can download at most 12 distinct images.");
     }
     return "00000000-0000-0000-0000-000000000000";
   });

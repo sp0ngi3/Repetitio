@@ -39,7 +39,8 @@ public static partial class WikiEndpoints
         group.MapGet("/images/{id:guid}", GetWikiImageAsync).WithName("GetWikiImage");
         group.MapGet("/{id:guid}", GetWikiPageAsync).WithName("GetWikiPage");
         group.MapPost("/", CreateWikiPageAsync).WithName("CreateWikiPage");
-        group.MapPost("/batch", ImportWikiPagesAsync).WithName("ImportWikiPages");
+        group.MapPost("/batch", ImportWikiPagesAsync).WithName("ImportWikiPages")
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.DisableRequestSizeLimitAttribute());
         group.MapPost("/images", UploadWikiImageAsync).DisableAntiforgery().WithName("UploadWikiImage");
         group.MapPost("/images/remote", ImportRemoteImageAsync);
         group.MapPut("/{id:guid}", UpdateWikiPageAsync).WithName("UpdateWikiPage");
@@ -436,13 +437,6 @@ public static partial class WikiEndpoints
             return Results.BadRequest("At least one wiki page is required.");
         }
 
-        var requestedPageCount = CountImportNodes(request.Pages);
-
-        if (requestedPageCount > MaxBatchImportPageCount)
-        {
-            return Results.BadRequest($"A single wiki import can contain at most {MaxBatchImportPageCount} pages.");
-        }
-
         var validationError = ValidateImportNodes(request.Pages);
 
         if (validationError is not null)
@@ -461,7 +455,7 @@ public static partial class WikiEndpoints
 
         var now = DateTime.UtcNow;
         var reservedSlugsByParent = new Dictionary<string, HashSet<string>>();
-        var createdPages = new List<WikiPage>(requestedPageCount);
+        var createdPages = new List<WikiPage>();
         var rootPages = new List<WikiPage>();
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync();
@@ -1627,16 +1621,6 @@ public static partial class WikiEndpoints
         }
 
         return null;
-    }
-
-    /// <summary>
-    /// Counts import nodes recursively.
-    /// </summary>
-    /// <param name="nodes">The import nodes.</param>
-    /// <returns>Total node count.</returns>
-    private static int CountImportNodes(IEnumerable<ImportWikiPageNodeRequest> nodes)
-    {
-        return nodes.Sum(node => 1 + CountImportNodes(node.Children ?? []));
     }
 
     /// <summary>

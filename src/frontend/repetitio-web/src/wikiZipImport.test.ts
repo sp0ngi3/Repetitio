@@ -51,6 +51,20 @@ it("indexes more than 250 entries and reads images individually above the former
   expect(book.contentMarkdown?.match(/wiki-image:/g)).toHaveLength(paths.length);
 }, 30_000);
 
+it("loads a manifest larger than 4 MiB with more than 500 pages and 12 remote images", async () => {
+  const pages = Array.from({ length: 501 }, (_, index) => ({
+    title: `Chapter ${index}`,
+    lead: ["A detailed explanation. ".repeat(440)],
+    blocks: index < 13 ? [{ type: "image", sourceUrl: `https://example.com/image-${index}.png` }] : []
+  }));
+  const manifest = JSON.stringify({ pages });
+  expect(new Blob([manifest]).size).toBeGreaterThan(4 * 1024 * 1024);
+  const result = await readWikiZip(await zip({ "wiki.json": manifest }));
+  expect(result.json).toBe(manifest);
+  expect(getWikiBatchImageSources(result.json).urls).toHaveLength(13);
+  expect(parseWikiBatchImport(result.json, () => "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")).toHaveLength(501);
+});
+
 it("rejects archives with missing illustrations, misplaced manifests or traversal paths", async () => {
   await expect(readWikiZip(await zip({ "wiki.json": json }))).rejects.toThrow("Missing ZIP image");
   await expect(readWikiZip(await zip({ [imagePath]: image }))).rejects.toThrow("wiki.json at its root");

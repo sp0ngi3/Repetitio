@@ -34,7 +34,7 @@ book.zip
 }
 ```
 
-Paths are case-sensitive and use forward slashes. Each image block accepts one of `assetPath`, `sourceUrl` or `imageId`. The browser indexes the ZIP locally, then extracts and uploads the referenced illustrations one at a time before creating the pages. There is no app-level entry-count or combined size limit for the ZIP. Each image can be up to 10 MiB, and `wiki.json` can be up to 4 MiB. Imports keep the existing SQLite image storage, deduplication and backup format.
+Paths are case-sensitive and use forward slashes. Each image block accepts one of `assetPath`, `sourceUrl` or `imageId`. The browser indexes the ZIP locally, then extracts and uploads the referenced illustrations one at a time before creating the pages. The ZIP file can be up to 100 GB, with no fixed entry-count or uncompressed image total limit. Individual images can be up to 10 MiB. There is no fixed `wiki.json` size or batch page-count limit. The manifest still needs to fit in browser memory and the resulting JSON request must fit any reverse proxy limits. Imports keep the existing SQLite image storage, deduplication and backup format.
 
 ## Compatibility and Storage
 
@@ -327,7 +327,7 @@ Alternatively, remove `contentMarkdown` and replace it with structured `lead`, `
 
 Replace the example ID with an image ID from the exported manifest. The block does not upload an image; it references an existing locally stored one. The same optional block is accepted by batch import.
 
-For a new image, supply its direct public HTTPS `sourceUrl` instead of `imageId` in an `image` block. `Import tree` shows the number of unique URLs and their hosts. `Download images and import` downloads and stores the files locally before creating the pages. A batch can request up to 12 distinct images, with the existing 10 MB limit per image. A failed download leaves the JSON available for editing or retry. Imported illustrations keep their proportions and are sized to fit the article or PDF. Use `alt` for a text description and `caption` for the label under the illustration. Existing locally stored image references remain supported.
+For a new image, supply its direct public HTTPS `sourceUrl` instead of `imageId` in an `image` block. `Import tree` shows the number of unique URLs and their hosts. `Download images and import` downloads and stores the files locally before creating the pages. Remote images are downloaded one at a time, with the existing 10 MiB limit per image. A failed download leaves the JSON available for editing or retry. Imported illustrations keep their proportions and are sized to fit the article or PDF. Use `alt` for a text description and `caption` for the label under the illustration. Existing locally stored image references remain supported.
 
 ### Suggested AI Revision Instructions
 
