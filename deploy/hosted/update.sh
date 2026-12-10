@@ -11,6 +11,14 @@ cd "$workdir"
 IFS=, read -r -a compose_files <<< "$files"
 args=(-p "$project" --project-directory "$workdir")
 for file in "${compose_files[@]}"; do args+=(-f "$file"); done
+debugger_override="$workdir/docker-compose.debugger.yml"
+services=(api web basics)
+if [[ -f "$debugger_override" ]]; then
+    if [[ ",$files," != *",$debugger_override,"* ]]; then
+        args+=(-f "$debugger_override")
+    fi
+    services+=(debugger)
+fi
 dc() { docker compose "${args[@]}" "$@"; }
 current=$(dc ps -q api)
 [[ -n "$current" && $(docker inspect -f '{{.Id}}' "$current") == "$(docker inspect -f '{{.Id}}' "$api")" ]]
@@ -27,7 +35,10 @@ if any(not mounts.get(p) or mounts[p] != planned.get(p) for p in ("/data", "/bac
 if not desired["environment"].get(key) or key + "=" + desired["environment"][key] not in live["Config"]["Env"]:
     sys.exit("Compose changes the database connection.")
 ' "$api"
-dc build api web basics
+dc build "${services[@]}"
+if [[ -f "$debugger_override" ]]; then
+    dc run --rm --no-deps -T --entrypoint python3 debugger /opt/debugger-smoke.py
+fi
 
 umask 077
 backup="/root/repetitio-before-update-$(date -u +%Y%m%dT%H%M%SZ).zip"
@@ -44,9 +55,9 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
 mv -- "$backup.partial" "$backup"
 printf 'Verified backup: %s\n' "$backup"
 
-trap - EXIT
-dc up -d --no-build --wait api web basics
+dc up -d --no-build --wait "${services[@]}"
 dc exec -T web wget -qO /dev/null http://127.0.0.1/api/health
 dc exec -T web wget -qO /dev/null http://127.0.0.1/api/wiki/tree
 dc start tunnel
+trap - EXIT
 dc ps

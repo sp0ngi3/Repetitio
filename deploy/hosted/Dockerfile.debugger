@@ -1,0 +1,12 @@
+FROM mcr.microsoft.com/dotnet/sdk:10.0
+RUN apt-get update && apt-get install -y --no-install-recommends python3 curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl --fail --silent --show-error --location \
+        https://github.com/Samsung/netcoredbg/releases/download/3.2.0-1092/netcoredbg-linux-amd64.tar.gz \
+        --output /tmp/netcoredbg.tar.gz \
+    && echo '080eb3b2d2152465f599d3b33d1ee6e747794e11cc0a3773ec689f5e5f2c5afa  /tmp/netcoredbg.tar.gz' | sha256sum -c - \
+    && tar -xzf /tmp/netcoredbg.tar.gz -C /opt && rm /tmp/netcoredbg.tar.gz \
+    && install -d -m 0700 /run/repetitio-debugger
+COPY debugger.py /opt/debugger.py
+COPY debugger-smoke.py /opt/debugger-smoke.py
+ENTRYPOINT ["python3", "-u", "/opt/debugger.py"]

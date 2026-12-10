@@ -135,14 +135,16 @@ export function WikiLearningPlayer({ items: initialItems, onClose, onPageUpdated
           </button>)}</div>
         {result ? <div className="wiki-player-feedback" role="status">
           <strong>{item.question.options.some(o => o.id === result.optionId && o.isCorrect) ? "Correct" : "Review this point"}</strong>
-          {item.question.explanation ? <p>{item.question.explanation}</p> : null}
+          {item.question.explanation ? <><FlashcardCode text={item.question.explanation} />
+            <FlashcardPlaygroundLinks text={item.question.explanation} /></> : null}
         </div> : null}
       </> : <>
         <button className="wiki-study-flashcard" type="button" onClick={() => setRevealed(value => !value)}>
-          <span>{revealed ? "Answer" : "Prompt"}</span><strong>{revealed ? item.flashcard.back : item.flashcard.front}</strong>
+          <span>{revealed ? "Answer" : "Prompt"}</span><FlashcardCode text={revealed ? item.flashcard.back : item.flashcard.front} />
           <small>{revealed ? "Hide answer" : "Reveal answer"}</small>
         </button>
         {revealed ? <div className="wiki-grade-actions">
+          <FlashcardPlaygroundLinks text={item.flashcard.back} />
           <button className="secondary-button" type="button" disabled={!!result || saving} onClick={() => setAnswers(current => ({ ...current,
             [item.id]: { pageId: item.pageId, itemId: item.flashcard.id, kind: "flashcard", knew: false } }))}>Need practice</button>
           <button className="primary-button" type="button" disabled={!!result || saving} onClick={() => setAnswers(current => ({ ...current,
@@ -269,3 +271,4 @@ export function WikiReviewDashboard({ overview, onSelect }: { overview: WikiStud
 }
 
 function displayDate(value: string | null) { return value ? new Date(value).toLocaleDateString(undefined, { dateStyle: "medium" }) : "Never"; }
+import { FlashcardCode, FlashcardPlaygroundLinks } from "./Playground";

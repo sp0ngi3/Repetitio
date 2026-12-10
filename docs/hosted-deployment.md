@@ -65,6 +65,8 @@ For updates, save a backup, pull the new version, and run `dc up -d --build --wa
 
 On the existing `repetitio-hosted` deployment, `bash deploy/hosted/update.sh` can run the build, verify a pre-update ZIP and restart the services after pulling the new version. It reads the active Compose settings from the API container and checks that the database and backup mounts match before building.
 
+On an amd64 host, the updater loads `docker-compose.debugger.yml` into that same Compose project and checks C# stepping and variables before stopping ingress. The worker has no network or access to the data and backup volumes. It accepts a single debugging session for up to five minutes and uses temporary storage. The existing backup format also covers imported C# examples because they are stored as ordinary Wiki and flashcard content.
+
 ## Review notes
 
 - The API checks the configured HTTPS Origin on hosted write requests to prevent cross-site browser writes. Trusted administrative clients making writes directly to the private API must supply that Origin. Origin checking complements the tunnel's JWT validation.

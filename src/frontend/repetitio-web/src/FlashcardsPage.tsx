@@ -223,7 +223,7 @@ const flashcardImportExample = JSON.stringify(
       {
         title: "Binary search invariant",
         question: "What invariant should binary search preserve?",
-        explanation: "The answer stays inside the current low-high search interval.",
+        explanation: "The answer stays inside the current low-high search interval.\n\n```csharp\n// Compute the midpoint without adding both bounds.\nint low = 2, high = 8;\nint mid = low + (high - low) / 2;\nConsole.WriteLine(mid);\n```",
         source: "Basics",
         description: "Short reminder shown in the dashboard.",
         difficulty: "Easy",
@@ -1084,6 +1084,7 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
             </div>
             <span className="flashcard-count-badge">max 1000 cards</span>
           </div>
+          <p>For a runnable example, include a complete fenced C# block in the explanation.</p>
           <pre>
             <code>{flashcardImportExample}</code>
           </pre>
@@ -2025,12 +2026,13 @@ function StudySessionPage(props: StudySessionPageProps) {
             </span>
             <span className="flashcard-card-face flashcard-card-back">
               <span>Explanation</span>
-              <strong>{card.explanation}</strong>
+              <FlashcardCode text={card.explanation} />
             </span>
           </span>
         </button>
 
         <div className="flashcard-study-actions">
+          {props.session.isFlipped && <FlashcardPlaygroundLinks text={card.explanation} />}
           <button className="secondary-button" type="button" onClick={props.onFlip}>
             <ActionIcon label="Flip" />Flip
           </button>
@@ -2585,3 +2587,4 @@ function formatDate(value: string) {
     year: "numeric"
   }).format(new Date(value));
 }
+import { FlashcardCode, FlashcardPlaygroundLinks } from "./Playground";

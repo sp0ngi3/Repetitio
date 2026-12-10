@@ -1,0 +1,40 @@
+services:
+  api:
+    environment:
+      Hosted__DebuggerSocket: /run/repetitio-debugger/debug.sock
+    volumes:
+      - debugger-socket:/run/repetitio-debugger:ro
+
+  debugger:
+    build:
+      context: ./deploy/hosted
+      dockerfile: Dockerfile.debugger
+    platform: linux/amd64
+    environment:
+      HOME: /tmp
+      DOTNET_CLI_HOME: /tmp
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+    volumes:
+      - debugger-socket:/run/repetitio-debugger
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, KILL]
+    security_opt: [no-new-privileges:true]
+    cpus: 1
+    mem_limit: 768m
+    memswap_limit: 768m
+    pids_limit: 96
+    init: true
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--unix-socket", "/run/repetitio-debugger/debug.sock", "http://localhost/health"]
+      interval: 3s
+      timeout: 2s
+      retries: 5
+
+volumes:
+  debugger-socket:

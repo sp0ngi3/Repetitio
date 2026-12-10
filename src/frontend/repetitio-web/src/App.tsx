@@ -5,6 +5,7 @@ import { BasicsPage } from "./BasicsPage";
 import { DsaPage } from "./DsaPage";
 import { FlashcardsPage } from "./FlashcardsPage";
 import { NotesCompanion, NotesPage } from "./NotesPage";
+import { PlaygroundButton, PlaygroundProvider } from "./Playground";
 import { SystemDesignPage } from "./SystemDesignPage";
 import { WikiArticleOverview } from "./WikiArticleOverview";
 import { DashboardActivity } from "./DashboardActivity";
@@ -204,6 +205,7 @@ export function App() {
   }
 
   return (
+    <PlaygroundProvider>
     <div className="app-shell">
       <AppHeader page={activePage} mode={theme}
         connection={<DatabaseConnectionIndicator checkedAt={databaseCheckedAt} state={databaseConnection} />}
@@ -291,8 +293,10 @@ export function App() {
 
       <NotesCompanion />
       </main>
+      <PlaygroundButton floating />
       <AppFooter mode={theme} style={visualStyle} />
     </div>
+    </PlaygroundProvider>
   );
 }
 

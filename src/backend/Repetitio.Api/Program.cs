@@ -57,6 +57,7 @@ if (builder.Configuration.GetValue<bool>("Backup:DailyEnabled"))
     builder.Services.AddHostedService<DailyBackupWorker>();
 }
 builder.Services.AddSingleton<BasicExerciseExecutionService>();
+HostedDebugger.Register(builder);
 builder.Services.AddHttpClient<HostedBasicsRunner>(client => client.Timeout = TimeSpan.FromSeconds(25))
     .ConfigurePrimaryHttpMessageHandler(() => HostedBasicsRunner.CreateTransport(builder.Configuration));
 builder.Services.AddHostedService<DesktopParentMonitor>();
@@ -98,6 +99,7 @@ await app.Services.ApplyDatabaseMigrationsAsync();
 
 app.MapHealthEndpoints();
 app.MapBasicExerciseEndpoints();
+HostedDebugger.Map(app);
 app.MapCodeFormattingEndpoints();
 app.MapDsaEndpoints();
 app.MapSystemDesignEndpoints();

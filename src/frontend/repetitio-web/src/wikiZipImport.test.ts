@@ -6,10 +6,12 @@ import { readWikiZip } from "./wikiZipImport";
 
 const imagePath = "images/chapter-01.png";
 const image = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const csharp = "// Follow the probability as a fraction.\nConsole.WriteLine(2.0 / 5);";
 const json = JSON.stringify({ pages: [{
   title: "Probability",
   children: [{ title: "Chapter one", sections: [{ heading: "Conditional probability", blocks: [
-    { type: "image", assetPath: imagePath, alt: "Probability tree", caption: "Figure 1, p. 12" }
+    { type: "image", assetPath: imagePath, alt: "Probability tree", caption: "Figure 1, p. 12" },
+    { type: "code", language: "csharp", content: csharp }
   ] }] }]
 }] });
 
@@ -30,6 +32,7 @@ it("reads a real compressed ZIP, retains image bytes and resolves the image insi
   const id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
   const [book] = parseWikiBatchImport(imported.json, () => id);
   expect(book.children?.[0].contentMarkdown).toContain(`![Probability tree](wiki-image:${id})\n\nFigure 1, p. 12`);
+  expect(book.children?.[0].contentMarkdown).toContain("```csharp\n" + csharp);
 });
 
 it("indexes more than 250 entries and reads images individually above the former total limit", async () => {

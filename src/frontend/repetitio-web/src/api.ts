@@ -87,6 +87,28 @@ export function getWikiStudy(): Promise<WikiStudyOverview> {
   return requestJson("/api/wiki/study");
 }
 
+export async function playgroundRequest<T>(payload: object, keepalive = false): Promise<T> {
+  const response = await fetch(`${apiBaseUrl}/api/playground/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    keepalive
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result) throw new Error(result?.error ?? "The C# playground is unavailable.");
+  return result as T;
+}
+
+export function getPlaygroundStatus(): Promise<{ available: boolean }> {
+  return requestJson("/api/playground/status");
+}
+
+export function getBasicsDebugProgram(slug: string, sourceCode: string): Promise<{ source: string }> {
+  return requestJson(`/api/basics/${encodeURIComponent(slug)}/debug-program`, {
+    method: "POST", body: JSON.stringify({ sourceCode })
+  });
+}
+
 export function getWikiJson(id: string, includeChildren: boolean): Promise<WikiJsonDocument> {
   return requestJson(`/api/wiki/${id}/json?includeChildren=${includeChildren}`);
 }

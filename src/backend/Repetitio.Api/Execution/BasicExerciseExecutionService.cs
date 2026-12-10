@@ -43,6 +43,9 @@ public sealed class BasicExerciseExecutionService
             StringComparer.OrdinalIgnoreCase);
     }
 
+    internal string? CreateDebugProgram(string slug, string source) =>
+        harnessesBySlug.TryGetValue(slug, out var harness) ? harness.CreateProgram(source) : null;
+
     /// <summary>
     /// Compiles and executes a submitted Basics exercise solution.
     /// </summary>

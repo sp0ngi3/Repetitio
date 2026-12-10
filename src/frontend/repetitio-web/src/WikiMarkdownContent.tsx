@@ -4,8 +4,9 @@ import { CopyCodeButton } from "./CopyCodeButton";
 import { DiagramPreview } from "./DiagramPreview";
 import { renderWikiMarkdownHtml } from "./wikiMarkdown";
 import { WikiTableButton } from "./WikiTableButton";
+import { PlaygroundButton } from "./Playground";
 
-interface CodeSlot { code: string; actions: HTMLElement; diagram: HTMLElement | null; source: HTMLElement | null; }
+interface CodeSlot { code: string; runnable: boolean; actions: HTMLElement; diagram: HTMLElement | null; source: HTMLElement | null; }
 
 // Keep generated DOM stable while portal controls update, including browser-owned checkbox state.
 const MarkdownHtml = memo(function MarkdownHtml({ html, root }: { html: string; root: RefObject<HTMLDivElement | null> }) {
@@ -39,7 +40,8 @@ export function WikiMarkdownContent({ source, checklistScope, interactive = true
     }));
     setSlots(Array.from(root.current?.querySelectorAll<HTMLElement>(".wiki-code-block") ?? []).flatMap(block => {
       const actions = block.querySelector<HTMLElement>(".wiki-code-actions");
-      return actions ? [{ code: block.querySelector("code")?.textContent ?? "", actions,
+      const code = block.querySelector("code");
+      return actions ? [{ code: code?.textContent ?? "", runnable: !!code?.classList.contains("language-csharp"), actions,
         diagram: block.querySelector<HTMLElement>(".wiki-diagram-preview"), source: block.querySelector<HTMLElement>("pre") }] : [];
     }));
     for (const box of root.current?.querySelectorAll<HTMLInputElement>("input[data-checklist-key]") ?? []) box.checked = box.defaultChecked;
@@ -71,7 +73,7 @@ export function WikiMarkdownContent({ source, checklistScope, interactive = true
     ))}
     {tables.map((table, index) => createPortal(<WikiTableButton table={table.table} />, table.actions, `table-${index}`))}
     {slots.map((slot, index) => <span key={index}>
-      {createPortal(<CopyCodeButton source={slot.code} />, slot.actions)}
+      {createPortal(<><CopyCodeButton source={slot.code} />{interactive && slot.runnable && <PlaygroundButton source={slot.code} />}</>, slot.actions)}
       {slot.diagram && slot.source ? createPortal(<DiagramPreview source={slot.code} sourceElement={slot.source} />, slot.diagram) : null}
     </span>)}
   </>;

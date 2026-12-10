@@ -36,6 +36,8 @@ interface CodeEditorProps {
   copyAction?: ReactNode;
   allowClear?: boolean;
   disabled?: boolean;
+  extension?: Extension;
+  allowExpand?: boolean;
   onChange: (value: string) => void;
 }
 
@@ -76,7 +78,7 @@ export function CodeEditor(props: CodeEditorProps) {
   const latest = useRef(props);
   latest.current = props;
   const [compartments] = useState(() => ({ language: new Compartment(), wrapping: new Compartment(),
-    editable: new Compartment(), attributes: new Compartment(), dark: new Compartment() }));
+    editable: new Compartment(), attributes: new Compartment(), dark: new Compartment(), extra: new Compartment() }));
   const [wrap, setWrap] = useState(() => window.matchMedia?.("(max-width: 700px)").matches ?? false);
   const [expanded, setExpanded] = useState(false);
   const [fontSize, setFontSize] = useState(14);
@@ -101,6 +103,7 @@ export function CodeEditor(props: CodeEditorProps) {
         keymap.of([{ key: "Tab", run: view => view.state.selection.main.empty ? insertSpaces(view) : indentMore(view), shift: indentLess },
           { key: "Mod-Shift-f", run: () => { formatRef.current(); return true; } }]),
         compartments.language.of(languageSupport(latest.current.language)),
+        compartments.extra.of(latest.current.extension ?? []),
         compartments.wrapping.of(wrap ? EditorView.lineWrapping : []),
         compartments.editable.of([EditorState.readOnly.of(!!latest.current.disabled), EditorView.editable.of(!latest.current.disabled)]),
         compartments.attributes.of(EditorView.contentAttributes.of(editorAttributes(latest.current))),
@@ -129,6 +132,7 @@ export function CodeEditor(props: CodeEditorProps) {
     });
   }, [props.value]);
   useEffect(() => { viewRef.current?.dispatch({ effects: compartments.language.reconfigure(languageSupport(props.language)) }); }, [props.language, compartments]);
+  useEffect(() => { viewRef.current?.dispatch({ effects: compartments.extra.reconfigure(props.extension ?? []) }); }, [props.extension, compartments]);
   useEffect(() => { viewRef.current?.dispatch({ effects: compartments.wrapping.reconfigure(wrap ? EditorView.lineWrapping : []) }); }, [wrap, compartments]);
   useEffect(() => { viewRef.current?.dispatch({ effects: compartments.editable.reconfigure([
     EditorState.readOnly.of(!!props.disabled), EditorView.editable.of(!props.disabled)]) }); }, [props.disabled, compartments]);
@@ -194,7 +198,7 @@ export function CodeEditor(props: CodeEditorProps) {
         {props.copyAction ?? tool(copied ? "Copied code" : "Copy code", copied ? <Check size={18} /> : <Copy size={18} />, () => void copy())}
         {tool("Find and replace", <Search size={18} />, () => { if (viewRef.current) openSearchPanel(viewRef.current); })}
         {tool("Wrap lines", <WrapText size={18} />, () => setWrap(value => !value), wrap, false)}
-        {tool(expanded ? "Exit expanded editor" : "Expand editor", expanded ? <Minimize2 size={18} /> : <Maximize2 size={18} />, () => setExpanded(value => !value), expanded, false)}
+        {props.allowExpand !== false && tool(expanded ? "Exit expanded editor" : "Expand editor", expanded ? <Minimize2 size={18} /> : <Maximize2 size={18} />, () => setExpanded(value => !value), expanded, false)}
       </div>
     </div>
     <div className="code-touch-toolbar" role="toolbar" aria-label="Code editing tools">

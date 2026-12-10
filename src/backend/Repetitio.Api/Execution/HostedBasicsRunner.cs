@@ -17,10 +17,14 @@ public sealed class HostedBasicsRunner(HttpClient client, IConfiguration configu
 
     internal static SocketsHttpHandler CreateTransport(IConfiguration configuration)
     {
+        return CreateSocketTransport(configuration.GetValue<bool>("Hosted:Enabled")
+            ? configuration["Hosted:RunnerSocket"] : null);
+    }
+
+    internal static SocketsHttpHandler CreateSocketTransport(string? path)
+    {
         var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false };
-        if (!configuration.GetValue<bool>("Hosted:Enabled") ||
-            configuration["Hosted:RunnerSocket"] is not { Length: > 0 } path)
-            return handler;
+        if (string.IsNullOrEmpty(path)) return handler;
 
         var endpoint = new UnixDomainSocketEndPoint(path);
         handler.ConnectCallback = async (_, cancellationToken) =>
@@ -69,7 +73,8 @@ public sealed class HostedBasicsRunner(HttpClient client, IConfiguration configu
             }
 
             if (HttpMethods.IsPost(method) && context.Request.Path.StartsWithSegments("/api/basics", out var route) &&
-                route.Value?.EndsWith("/execute", StringComparison.OrdinalIgnoreCase) == true &&
+                (route.Value?.EndsWith("/execute", StringComparison.OrdinalIgnoreCase) == true ||
+                 route.Value?.EndsWith("/debug-program", StringComparison.OrdinalIgnoreCase) == true) &&
                 context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
                 size.MaxRequestBodySize = 128 * 1024;
 

@@ -1,8 +1,9 @@
 import { ActionIcon } from "./ActionIcon";
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
-import { createPracticeSession, executeBasicExercise } from "./api";
+import { createPracticeSession, executeBasicExercise, getBasicsDebugProgram } from "./api";
 import { CodeEditor } from "./CodeEditor";
+import { PlaygroundFromBasics } from "./Playground";
 import { getPracticeAgeClass } from "./practiceAge";
 import { sortByLastPracticed, type LastPracticedSort } from "./practiceSort";
 import { createDefaultNextReviewDate, toNextReviewTimestamp, type ReviewSchedulePreset } from "./reviewSchedule";
@@ -301,11 +302,13 @@ export function BasicsPage(props: BasicsPageProps) {
                   value={attemptForm.codeDraft}
                   onChange={(value) => updateAttemptForm("codeDraft", value)}
                   placeholder="Write your solution here."
-                  toolbarEnd={
+                  toolbarEnd={<>
                     <button className="secondary-button compact-button" type="button" onClick={handleRunTests} disabled={isRunning}>
                       <ActionIcon label="Run tests" />{isRunning ? "Running..." : "Run tests"}
                     </button>
-                  }
+                    <PlaygroundFromBasics key={selectedExercise.slug} disabled={!attemptForm.codeDraft.trim()}
+                      load={() => getBasicsDebugProgram(selectedExercise.slug, attemptForm.codeDraft)} />
+                  </>}
                 />
               </div>
 

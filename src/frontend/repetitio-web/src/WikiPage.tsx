@@ -193,7 +193,7 @@ export const sampleImport = JSON.stringify(
             ],
             code: {
               language: "csharp",
-              content: "public int Max(int[] nums)\n{\n    int best = nums[0];\n    foreach (var value in nums)\n    {\n        best = Math.Max(best, value);\n    }\n    return best;\n}"
+              content: "// Follow best as the loop scans the array.\nint[] nums = [-5, -2, -7];\nint best = nums[0];\nforeach (int value in nums)\n{\n    best = Math.Max(best, value);\n}\nConsole.WriteLine(best);"
             }
           },
           {
@@ -1820,11 +1820,13 @@ function WikiBatchImport(props: {
 └── images/
     └── chapter-01.webp`}</pre>
               <p>Put wiki.json at the ZIP root. Use exact, case-sensitive paths with forward slashes.</p>
+              <p>Use a C# code block with a complete console example to open it in the playground. The same format works in JSON and ZIP.</p>
               <strong>Example wiki.json</strong>
               <pre>{JSON.stringify({ pages: [{
                 title: "Probability",
                 children: [{ title: "Chapter 1", sections: [{ heading: "Conditional probability", blocks: [
-                  { type: "image", assetPath: "images/chapter-01.webp", alt: "Probability tree", caption: "Figure 1, p. 12" }
+                  { type: "image", assetPath: "images/chapter-01.webp", alt: "Probability tree", caption: "Figure 1, p. 12" },
+                  { type: "code", language: "csharp", content: "// Divide matches by the size of the conditioned sample.\nint matches = 2, sampleSize = 5;\nConsole.WriteLine((double)matches / sampleSize);" }
                 ] }] }]
               }] }, null, 2)}</pre>
               <details>

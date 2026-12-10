@@ -476,10 +476,11 @@ public sealed class WikiStudyTests
         Assert.True(extracted.Validation.IsValid, extracted.Validation.Message);
         using var source = new SqliteConnection($"Data Source={extracted.DatabasePath};Mode=ReadOnly;Pooling=False");
         await source.OpenAsync();
-        var before = await SnapshotAsync(source);
+        var oldSchema = await ReadSnapshotSchemaAsync(source);
+        var before = await SnapshotAsync(source, oldSchema);
         await using (var copy = new RepetitioDbContext(new DbContextOptionsBuilder<RepetitioDbContext>().UseSqlite($"Data Source={extracted.DatabasePath};Pooling=False").Options))
             await copy.Database.MigrateAsync();
-        var after = await SnapshotAsync(source);
+        var after = await SnapshotAsync(source, oldSchema);
         Assert.Equal(before, after);
         await using var originalArchive = File.OpenRead(archivePath);
         var service = new RepetitioBackupService(db, validator, Options.Create(new BackupOptions { Directory = fixture.Backups }));
@@ -487,7 +488,7 @@ public sealed class WikiStudyTests
         Assert.True(result.Imported, result.Message);
         using var restored = new SqliteConnection($"Data Source={fixture.Path};Mode=ReadOnly;Pooling=False");
         await restored.OpenAsync();
-        Assert.Equal(before, await SnapshotAsync(restored));
+        Assert.Equal(before, await SnapshotAsync(restored, oldSchema));
     }
 
     [Fact]
@@ -530,26 +531,44 @@ public sealed class WikiStudyTests
         Assert.Equal(mode.LastCompletedAt!.Value.AddDays(14), mode.NextReviewAt);
     }
 
-    private static async Task<string[]> SnapshotAsync(SqliteConnection connection)
+    private static async Task<Dictionary<string, List<string>>> ReadSnapshotSchemaAsync(SqliteConnection connection)
     {
-        var lines = new List<string>();
         using var tables = connection.CreateCommand();
-        tables.CommandText = "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'WikiStudy%' AND name NOT LIKE 'sqlite_%' AND name != '__EFMigrationsHistory' ORDER BY name";
+        tables.CommandText = "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name != '__EFMigrationsHistory' ORDER BY name";
         var names = new List<string>();
         await using (var reader = await tables.ExecuteReaderAsync()) while (await reader.ReadAsync()) names.Add(reader.GetString(0));
+        var schema = new Dictionary<string, List<string>>();
         foreach (var name in names)
         {
+            var columns = new List<string>();
             using var command = connection.CreateCommand();
-            // The new WikiPage columns are deliberately excluded from the pre-existing-data snapshot.
-            command.CommandText = name == "WikiPages"
-                ? "SELECT Id,ParentId,Title,Slug,Path,Depth,SortOrder,Summary,ContentMarkdown,IsArchived,CreatedAt,UpdatedAt FROM WikiPages"
-                : "SELECT * FROM \"" + name.Replace("\"", "\"\"") + "\"";
+            command.CommandText = $"PRAGMA table_info({QuoteIdentifier(name)})";
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync()) columns.Add(reader.GetString(1));
+            schema.Add(name, columns);
+        }
+        return schema;
+    }
+
+    private static async Task<string[]> SnapshotAsync(SqliteConnection connection, Dictionary<string, List<string>> oldSchema)
+    {
+        var lines = new List<string>();
+        foreach (var (name, columns) in oldSchema)
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = $"SELECT {string.Join(", ", columns.Select(QuoteIdentifier))} FROM {QuoteIdentifier(name)}";
             await using var rows = await command.ExecuteReaderAsync();
-            while (await rows.ReadAsync()) lines.Add(name + ":" + JsonSerializer.Serialize(Enumerable.Range(0, rows.FieldCount)
-                .Select(i => rows.IsDBNull(i) ? null : rows.GetValue(i) is byte[] bytes ? Convert.ToBase64String(bytes) : rows.GetValue(i).ToString()).ToArray()));
+            while (await rows.ReadAsync())
+            {
+                var values = Enumerable.Range(0, rows.FieldCount).Select(rows.GetValue).ToArray();
+                var row = JsonSerializer.SerializeToUtf8Bytes(values);
+                lines.Add(name + ":" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(row)));
+            }
         }
         return lines.Order().ToArray();
     }
+
+    private static string QuoteIdentifier(string identifier) => "\"" + identifier.Replace("\"", "\"\"") + "\"";
 
     private static WikiPage CreatePage(string title, string path, int questions, Guid? parent = null)
     {

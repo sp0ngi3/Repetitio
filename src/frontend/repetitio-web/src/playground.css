@@ -1,0 +1,37 @@
+.playground-fab {
+  position: fixed;
+  z-index: 20;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: calc(66px + env(safe-area-inset-bottom));
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+}
+.playground-dialog {
+  width: min(1050px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: clamp(12px, 2vw, 24px);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  overflow: auto;
+}
+.playground-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.playground-controls { display: flex; flex-wrap: wrap; gap: .4rem; }
+.playground-controls button { min-height: 44px; }
+.playground-status { margin-block: .6rem; }
+.playground-breakpoint-gutter { width: 22px; cursor: pointer; text-align: center; }
+.playground-breakpoint { color: #e44c5d; }
+.playground-inspector { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 1rem; }
+.playground-inspector section { min-width: 0; overflow-wrap: anywhere; }
+.playground-inspector pre, .flashcard-code-example code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.flashcard-code-example, .flashcard-code-example code { display: block; }
+.flashcard-code-example code { max-height: 15rem; overflow: auto; text-align: left; }
+.playground-current-line { background-color: color-mix(in srgb, var(--accent) 16%, transparent); }
+.playground-inspector pre { max-height: 15rem; overflow: auto; }

@@ -30,6 +30,15 @@ public static class BasicExerciseEndpoints
         group.MapGet("/", GetBasicExercisesAsync).WithName("GetBasicExercises");
         group.MapGet("/{slug}", GetBasicExerciseAsync).WithName("GetBasicExercise");
         group.MapPost("/{slug}/execute", ExecuteBasicExerciseAsync).WithName("ExecuteBasicExercise");
+        group.MapPost("/{slug}/debug-program", (string slug, ExecuteBasicExerciseRequest request, BasicExerciseExecutionService executor) =>
+        {
+            if (string.IsNullOrWhiteSpace(request.SourceCode) ||
+                request.SourceCode.Length > BasicExerciseExecutionService.MaximumSourceCodeLength)
+                return Results.BadRequest("Enter a valid Basics solution first.");
+            return executor.CreateDebugProgram(slug, request.SourceCode) is { } source
+                ? Results.Ok(new { source })
+                : Results.NotFound("This exercise has no C# test harness.");
+        });
 
         return app;
     }
