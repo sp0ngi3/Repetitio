@@ -1,5 +1,6 @@
 import { ActionIcon } from "./ActionIcon";
-import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import "./flashcardSessionEditor.css";
 import {
   completeFlashcardSession,
   createFlashcard,
@@ -63,6 +64,7 @@ const decksPageSize = 10;
  * Number of flashcards shown in the learning session card picker.
  */
 const deckPickerPageSize = 20;
+const maxFlashcardImportSize = 1000;
 
 /**
  * Delay used for server-backed search fields.
@@ -286,6 +288,13 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
   const [pickerCards, setPickerCards] = useState<Flashcard[]>([]);
   const [pickerTotalCount, setPickerTotalCount] = useState(0);
   const [pickerSearch, setPickerSearch] = useState("");
+  const [pickerTag, setPickerTag] = useState("");
+  const [pickerDifficulty, setPickerDifficulty] = useState<LearningDifficulty | "">("");
+  const [pickerTags, setPickerTags] = useState<string[]>([]);
+  const [deckComposer, setDeckComposer] = useState<"new" | "import" | null>(null);
+  const [showDeckSelection, setShowDeckSelection] = useState(false);
+  const [newDeckCards, setNewDeckCards] = useState<{ id: number; card: CreateFlashcardRequest }[]>([]);
+  const nextDraftId = useRef(0);
   const [studySession, setStudySession] = useState<StudySession | null>(null);
   const [sessionShuffleModes, setSessionShuffleModes] = useState<Record<string, boolean>>({});
   const [currentPage, setCurrentPage] = useState(1);
@@ -372,24 +381,29 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
   /**
    * Loads one searchable page for the saved learning session card picker.
    */
-  async function loadPickerCards() {
-    setError(null);
+  async function loadPickerCards(isCurrent: () => boolean) {
     setIsLoadingPicker(true);
 
     try {
       const response = await getFlashcards({
         search: debouncedPickerSearch,
+        tag: pickerTag,
+        difficulty: pickerDifficulty,
         sort: "priority",
         page: pickerPage,
         pageSize: deckPickerPageSize
       });
+      if (!isCurrent()) return;
       setPickerCards(response.items);
+      setPickerTags(response.tags);
       setPickerTotalCount(response.totalCount);
-      mergeSelectedCardLookup(response.items);
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : "Unable to load flashcard picker.");
+      if (isCurrent()) {
+        setPickerCards([]);
+        setError(requestError instanceof Error ? requestError.message : "Unable to load flashcard picker.");
+      }
     } finally {
-      setIsLoadingPicker(false);
+      if (isCurrent()) setIsLoadingPicker(false);
     }
   }
 
@@ -402,10 +416,12 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
   }, [debouncedDeckSearch, deckFilters.tag, deckFilters.sort, deckPage]);
 
   useEffect(() => {
+    let active = true;
     if (view === "new-deck" || view === "edit-deck") {
-      void loadPickerCards();
+      void loadPickerCards(() => active);
     }
-  }, [view, debouncedPickerSearch, pickerPage]);
+    return () => { active = false; };
+  }, [view, debouncedPickerSearch, pickerPage, pickerTag, pickerDifficulty]);
 
   useEffect(() => {
     if (!props.focusCardId) {
@@ -485,8 +501,7 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
     setDeckForm(emptyDeckForm);
     setSelectedDeck(null);
     setSelectedCardLookup({});
-    setPickerSearch("");
-    setPickerPage(1);
+    resetDeckPicker();
     setView("new-deck");
     setError(null);
   }
@@ -505,14 +520,31 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
       setDeckForm(createFlashcardDeckForm(deck));
       setSelectedDeck(deck);
       setSelectedCardLookup(Object.fromEntries(deck.cards.map((card) => [card.id, card])));
-      setPickerSearch("");
-      setPickerPage(1);
+      resetDeckPicker();
       setView("edit-deck");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to open flashcard session.");
     } finally {
       setIsSaving(false);
     }
+  }
+
+  function resetDeckPicker() {
+    setPickerSearch("");
+    setPickerTag("");
+    setPickerDifficulty("");
+    setPickerPage(1);
+    setDeckComposer(null);
+    setNewDeckCards([]);
+    setShowDeckSelection(false);
+  }
+
+  function stageDeckCards(cards: CreateFlashcardRequest[]) {
+    const staged = cards.map(card => ({ id: nextDraftId.current++, card }));
+    setNewDeckCards(current => [...current, ...staged]);
+    setDeckComposer(null);
+    setShowDeckSelection(true);
+    setError(null);
   }
 
   /**
@@ -784,14 +816,15 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
     setError(null);
 
     try {
+      const request = toSaveFlashcardDeckRequest(deckForm, newDeckCards.map(({ card }) => card));
       if (selectedDeck) {
-        await updateFlashcardDeck(selectedDeck.id, toSaveFlashcardDeckRequest(deckForm));
+        await updateFlashcardDeck(selectedDeck.id, request);
       } else {
-        await createFlashcardDeck(toSaveFlashcardDeckRequest(deckForm));
+        await createFlashcardDeck(request);
       }
 
-      await loadDecks();
       setView("dashboard");
+      await Promise.all([loadDecks(), loadFlashcards(), props.onChanged()]);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to save flashcard session.");
     } finally {
@@ -966,18 +999,6 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
     }
   }
 
-  /**
-   * Merges loaded cards into the selected-card lookup.
-   *
-   * @param cards - Cards loaded from an API page.
-   */
-  function mergeSelectedCardLookup(cards: Flashcard[]) {
-    setSelectedCardLookup((current) => ({
-      ...current,
-      ...Object.fromEntries(cards.map((card) => [card.id, card]))
-    }));
-  }
-
   if (view === "new-card" || view === "edit-card") {
     return (
       <section className="tracker-page" aria-labelledby="flashcard-form-title">
@@ -998,17 +1019,38 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
   if (view === "new-deck" || view === "edit-deck") {
     return (
       <section className="tracker-page" aria-labelledby="flashcard-deck-title">
-        <PageHeading title={selectedDeck ? "Edit learning session" : "Create learning session"} onBack={returnToDashboard} />
+        <PageHeading title={deckComposer === "new" ? "New card for this session" : deckComposer === "import" ? "Import into this session" : selectedDeck ? "Edit learning session" : "Create learning session"}
+          onBack={deckComposer ? () => { setDeckComposer(null); setError(null); } : returnToDashboard} />
         {error ? <p className="error-banner">{error}</p> : null}
-        <FlashcardDeckFormPanel
+        {deckComposer === "new" ? <FlashcardFormPanel
+          form={cardForm} isSaving={isSaving} selectedCard={null}
+          onChange={updateCardForm} onDelete={() => {}}
+          submitLabel="Add card to session draft"
+          onSubmit={event => {
+            event.preventDefault();
+            const card = toCreateFlashcardRequest(cardForm);
+            if (!card.title || !card.question || !card.explanation) {
+              setError("Enter a title, question and explanation.");
+              return;
+            }
+            stageDeckCards([card]);
+          }}
+        /> : deckComposer === "import" ? <SessionJsonImport onAdd={stageDeckCards}
+          remaining={maxFlashcardImportSize - newDeckCards.length} /> : <FlashcardDeckFormPanel
           flashcards={pickerCards}
           form={deckForm}
-          isLoadingPicker={isLoadingPicker}
+          isLoadingPicker={isLoadingPicker || pickerSearch !== debouncedPickerSearch}
           isSaving={isSaving}
           page={pickerPage}
           pageCount={pickerPageCount}
           pageSize={deckPickerPageSize}
           pickerSearch={pickerSearch}
+          pickerTag={pickerTag}
+          pickerTags={pickerTags}
+          pickerDifficulty={pickerDifficulty}
+          stagedCards={newDeckCards}
+          showSelected={showDeckSelection}
+          onShowSelected={setShowDeckSelection}
           selectedCards={selectedPickerCards}
           selectedDeck={selectedDeck}
           totalCount={pickerTotalCount}
@@ -1016,10 +1058,26 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
           onDelete={handleDeleteDeck}
           onPageChange={setPickerPage}
           onPickerSearchChange={updatePickerSearch}
+          onTagChange={tag => { setPickerTag(tag); setPickerPage(1); setError(null); }}
+          onDifficultyChange={difficulty => { setPickerDifficulty(difficulty); setPickerPage(1); setError(null); }}
+          onNewCard={() => { setCardForm(emptyFlashcardForm); setError(null); setDeckComposer("new"); }}
+          onImport={() => { setError(null); setDeckComposer("import"); }}
+          onRemoveStaged={id => setNewDeckCards(current => current.filter(card => card.id !== id))}
+          onSelectPage={selected => {
+            if (selected) setSelectedCardLookup(current => ({
+              ...current, ...Object.fromEntries(pickerCards.map(card => [card.id, card]))
+            }));
+            const pageIds = new Set(pickerCards.map(card => card.id));
+            setDeckForm(current => ({
+              ...current, selectedCardIds: selected
+                ? Array.from(new Set([...current.selectedCardIds, ...pageIds]))
+                : current.selectedCardIds.filter(id => !pageIds.has(id))
+            }));
+          }}
           onRemoveSelected={removeSelectedDeckCard}
           onSubmit={handleDeckSubmit}
           onToggleCard={toggleDeckCard}
-        />
+        />}
       </section>
     );
   }
@@ -1055,7 +1113,7 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
           <button className="secondary-button" type="button" onClick={() => setShowImportExample((isShown) => !isShown)}>
             <ActionIcon label="JSON structure" />JSON structure
           </button>
-          <button className="secondary-button" type="button" onClick={openNewDeck} disabled={flashcardTotalCount === 0}>
+          <button className="secondary-button" type="button" onClick={openNewDeck}>
             <ActionIcon label="Create learning session" />Create learning session
           </button>
         </div>
@@ -1690,6 +1748,7 @@ function FlashcardImportReviewPanel(props: FlashcardImportReviewPanelProps) {
  * Props accepted by the flashcard form panel.
  */
 interface FlashcardFormPanelProps {
+  submitLabel?: string;
   /** Editable flashcard form. */
   form: FlashcardForm;
   /** Whether a save operation is running. */
@@ -1788,7 +1847,7 @@ function FlashcardFormPanel(props: FlashcardFormPanelProps) {
 
       <div className="editor-actions">
         <button className="primary-button" type="submit" disabled={props.isSaving}>
-          {props.isSaving ? "Saving..." : "Save flashcard"}
+          {props.isSaving ? "Saving..." : props.submitLabel ?? "Save flashcard"}
         </button>
         {props.selectedCard ? (
           <button className="danger-button" type="button" onClick={props.onDelete} disabled={props.isSaving}>
@@ -1804,6 +1863,18 @@ function FlashcardFormPanel(props: FlashcardFormPanelProps) {
  * Props accepted by the saved flashcard deck form panel.
  */
 interface FlashcardDeckFormPanelProps {
+  showSelected: boolean;
+  onShowSelected: (show: boolean) => void;
+  pickerTag: string;
+  pickerTags: string[];
+  pickerDifficulty: LearningDifficulty | "";
+  stagedCards: { id: number; card: CreateFlashcardRequest }[];
+  onTagChange: (tag: string) => void;
+  onDifficultyChange: (difficulty: LearningDifficulty | "") => void;
+  onNewCard: () => void;
+  onImport: () => void;
+  onRemoveStaged: (id: number) => void;
+  onSelectPage: (selected: boolean) => void;
   /** Available flashcards on the current picker page. */
   flashcards: Flashcard[];
   /** Editable deck form. */
@@ -1849,8 +1920,24 @@ interface FlashcardDeckFormPanelProps {
  * @returns The saved session form.
  */
 function FlashcardDeckFormPanel(props: FlashcardDeckFormPanelProps) {
-  const selectedPreview = props.selectedCards.slice(0, 20);
-  const hiddenSelectedCount = Math.max(0, props.form.selectedCardIds.length - selectedPreview.length);
+  const [selectedSearch, setSelectedSearch] = useState("");
+  const [selectedPage, setSelectedPage] = useState(1);
+  const selectedIds = new Set(props.form.selectedCardIds);
+  const totalSelected = selectedIds.size + props.stagedCards.length;
+  const selectedRows = useMemo(() => [
+    ...props.stagedCards.map(({ id, card }) => ({ id: `draft-${id}`, title: card.title, tags: card.tags,
+      newCard: true, remove: () => props.onRemoveStaged(id) })),
+    ...props.selectedCards.map(card => ({ id: card.id, title: card.title, tags: card.tags,
+      newCard: false, remove: () => props.onRemoveSelected(card.id) }))
+  ].filter(card => [card.title, ...card.tags].join(" ").toLowerCase().includes(selectedSearch.trim().toLowerCase())),
+  [props.stagedCards, props.selectedCards, props.onRemoveStaged, props.onRemoveSelected, selectedSearch]);
+  const selectedPageCount = Math.max(1, Math.ceil(selectedRows.length / props.pageSize));
+  const visibleSelectedPage = Math.min(selectedPage, selectedPageCount);
+  const allOnPageSelected = props.flashcards.every(card => selectedIds.has(card.id));
+  const stillSearching = props.isLoadingPicker;
+  function keepSearching(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Enter" && !event.nativeEvent.isComposing) event.preventDefault();
+  }
 
   return (
     <form className="panel flashcard-form" onSubmit={props.onSubmit}>
@@ -1875,47 +1962,76 @@ function FlashcardDeckFormPanel(props: FlashcardDeckFormPanelProps) {
 
       <fieldset className="flashcard-selection">
         <legend>Flashcards</legend>
+        <div className="session-card-actions">
+          <div className="session-card-tabs" role="group" aria-label="Session card views">
+            <button type="button" className="secondary-button" aria-pressed={!props.showSelected} onClick={() => props.onShowSelected(false)}>Browse library</button>
+            <button type="button" className="secondary-button" aria-pressed={props.showSelected} onClick={() => props.onShowSelected(true)}>Selected ({totalSelected})</button>
+          </div>
+          <div className="session-card-tabs">
+            <button type="button" className="secondary-button" onClick={props.onNewCard} disabled={props.isSaving || props.stagedCards.length >= maxFlashcardImportSize}>New card</button>
+            <button type="button" className="secondary-button" onClick={props.onImport} disabled={props.isSaving || props.stagedCards.length >= maxFlashcardImportSize}>Import JSON</button>
+          </div>
+        </div>
+        {props.showSelected ? <>
+          <label>Search selected cards
+            <input type="search" value={selectedSearch} onKeyDown={keepSearching}
+              onChange={event => { setSelectedSearch(event.target.value); setSelectedPage(1); }} />
+          </label>
+          {selectedRows.length ? <>
+            <ul className="session-card-selection">
+              {selectedRows.slice((visibleSelectedPage - 1) * props.pageSize, visibleSelectedPage * props.pageSize).map(card =>
+                <li key={card.id}><div><strong>{card.title}</strong>{card.newCard && <small>New · saved with session</small>}</div>
+                  <button type="button" className="secondary-button compact-button" disabled={props.isSaving} aria-label={`Remove ${card.title} from selection`} onClick={card.remove}>Remove</button>
+                </li>)}
+            </ul>
+            <PaginationBar currentPage={visibleSelectedPage} label="Selected cards pagination" pageCount={selectedPageCount}
+              totalCount={selectedRows.length} pageSize={props.pageSize} onPageChange={setSelectedPage} />
+          </> : <p className="empty-state">{totalSelected ? "No selected cards match this search." : "Choose cards from the library or add new cards."}</p>}
+        </> : <>
         <div className="card-picker-toolbar">
           <label>
             Search flashcards
             <input
+              type="search"
+              onKeyDown={keepSearching}
               value={props.pickerSearch}
               onChange={(event) => props.onPickerSearchChange(event.target.value)}
               placeholder="title, question, source, tag..."
             />
           </label>
-          <span>{props.form.selectedCardIds.length} selected</span>
+          <label>Tag
+            <select value={props.pickerTag} onChange={event => props.onTagChange(event.target.value)}>
+              <option value="">All tags</option>
+              {Array.from(new Set([...props.pickerTags, ...(props.pickerTag ? [props.pickerTag] : [])])).map(tag => <option key={tag}>{tag}</option>)}
+            </select>
+          </label>
+          <label>Difficulty
+            <select value={props.pickerDifficulty} onChange={event => props.onDifficultyChange(event.target.value as LearningDifficulty | "")}>
+              <option value="">Any difficulty</option>
+              {difficulties.map(difficulty => <option key={difficulty}>{difficulty}</option>)}
+            </select>
+          </label>
         </div>
-
-        {props.form.selectedCardIds.length ? (
-          <div className="selected-card-strip" aria-label="Selected flashcards">
-            {selectedPreview.map((flashcard) => (
-              <button
-                className="tag-filter-chip active"
-                key={flashcard.id}
-                type="button"
-                onClick={() => props.onRemoveSelected(flashcard.id)}
-              >
-                {flashcard.title}
-              </button>
-            ))}
-            {hiddenSelectedCount ? <span>{hiddenSelectedCount} more selected</span> : null}
-          </div>
-        ) : null}
-
-        {props.isLoadingPicker ? (
+        {stillSearching ? (
           <p className="empty-state">Loading flashcards...</p>
         ) : props.flashcards.length ? (
           <div className="flashcard-picker-list">
+            <div className="session-card-actions">
+              <span role="status">{props.totalCount} matching cards</span>
+              <button type="button" className="secondary-button compact-button" disabled={props.isSaving}
+                onClick={() => props.onSelectPage(!allOnPageSelected)}>{allOnPageSelected ? "Clear this page" : "Select this page"}</button>
+            </div>
             {props.flashcards.map((flashcard) => (
               <label className="checkbox-row picker-row" key={flashcard.id}>
                 <input
-                  checked={props.form.selectedCardIds.includes(flashcard.id)}
+                  checked={selectedIds.has(flashcard.id)}
+                  disabled={props.isSaving}
                   type="checkbox"
                   onChange={(event) => props.onToggleCard(flashcard, event.target.checked)}
                 />
                 <span>
                   <strong>{flashcard.title}</strong>
+                  <small className="session-card-question">{flashcard.question}</small>
                   <small>
                     {flashcard.source || "Personal"} · {flashcard.tags.map((tag) => `#${tag}`).join(" ")}
                   </small>
@@ -1935,10 +2051,11 @@ function FlashcardDeckFormPanel(props: FlashcardDeckFormPanelProps) {
         ) : (
           <p className="empty-state">No flashcards match this search.</p>
         )}
+        </>}
       </fieldset>
 
       <div className="editor-actions">
-        <button className="primary-button" type="submit" disabled={props.isSaving}>
+        <button className="primary-button" type="submit" disabled={props.isSaving || !totalSelected || !props.form.name.trim()}>
           {props.isSaving ? "Saving..." : "Save learning session"}
         </button>
         {props.selectedDeck ? (
@@ -1959,6 +2076,60 @@ function FlashcardDeckFormPanel(props: FlashcardDeckFormPanelProps) {
       </div>
     </form>
   );
+}
+
+function SessionJsonImport({ onAdd, remaining }: {
+  onAdd: (cards: CreateFlashcardRequest[]) => void; remaining: number;
+}) {
+  const [contents, setContents] = useState("");
+  const [fileName, setFileName] = useState("");
+  const [preview, setPreview] = useState<CreateFlashcardRequest[]>([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  function review(json: string) {
+    setError("");
+    setPreview([]);
+    try {
+      const { flashcards } = parseFlashcardImport(json);
+      if (flashcards.length > remaining) throw new Error(`You can add ${remaining} more new cards in this save.`);
+      setPreview(flashcards);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Unable to read flashcards.");
+    }
+  }
+  return <section className="panel flashcard-form" aria-label="Import cards into session">
+    <label>Choose a JSON file
+      <input type="file" accept=".json,application/json" disabled={loading} onChange={async event => {
+        const file = event.target.files?.[0];
+        event.target.value = "";
+        if (!file) return;
+        setLoading(true);
+        setFileName(file.name);
+        setContents("");
+        setPreview([]);
+        setError("");
+        try { review(await file.text()); }
+        catch { setError("Unable to read the JSON file."); }
+        finally { setLoading(false); }
+      }} />
+    </label>
+    <label>Or paste JSON
+      <textarea className="medium-textarea" value={contents} disabled={loading} onChange={event => {
+        setContents(event.target.value); setFileName(""); setPreview([]); setError("");
+      }} />
+    </label>
+    <button className="secondary-button" type="button" disabled={!contents.trim() || loading} onClick={() => review(contents)}>Review pasted JSON</button>
+    <details className="session-import-format">
+      <summary>JSON structure</summary>
+      <pre><code>{flashcardImportExample}</code></pre>
+    </details>
+    {error && <p className="error-banner" role="alert">{error}</p>}
+    {preview.length > 0 && <div>
+      <p role="status">{formatCardCount(preview.length)} ready to add{fileName ? ` from ${fileName}` : ""}.</p>
+      <ul className="session-import-preview">{preview.map((card, index) => <li key={index}>{card.title}</li>)}</ul>
+      <button className="primary-button" type="button" onClick={() => onAdd(preview)}>Add to session draft</button>
+    </div>}
+  </section>;
 }
 
 /**
@@ -2151,14 +2322,15 @@ function createImportDraft(flashcard: CreateFlashcardRequest, index: number): Fl
  * @param form - Editable saved learning session form.
  * @returns Saved learning session request.
  */
-function toSaveFlashcardDeckRequest(form: FlashcardDeckForm) {
+function toSaveFlashcardDeckRequest(form: FlashcardDeckForm, newFlashcards: CreateFlashcardRequest[]) {
   const defaultSessionSize = Number(form.defaultSessionSize);
 
   return {
     name: form.name.trim(),
     description: form.description.trim(),
     defaultSessionSize: Number.isFinite(defaultSessionSize) ? defaultSessionSize : 25,
-    flashcardIds: form.selectedCardIds
+    flashcardIds: form.selectedCardIds,
+    ...(newFlashcards.length ? { newFlashcards } : {})
   };
 }
 

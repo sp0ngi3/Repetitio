@@ -199,20 +199,11 @@ public static class FlashcardEndpoints
         }
 
         var now = DateTime.UtcNow;
-        var importedIds = new List<Guid>(requestedCount);
         var createdLearningSessions = new List<FlashcardDeck>();
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync();
 
-        foreach (var importCard in requestedFlashcards)
-        {
-            var flashcard = CreateFlashcardEntity(importCard, now);
-
-            await TagAttachment.AttachTagsAsync(dbContext, flashcard.LearningItem, importCard.Tags, now);
-            dbContext.LearningItems.Add(flashcard.LearningItem);
-            dbContext.Flashcards.Add(flashcard);
-            importedIds.Add(flashcard.LearningItemId);
-        }
+        var importedIds = await StageFlashcardsAsync(dbContext, requestedFlashcards, now);
 
         if (request.CreateLearningSessions)
         {
@@ -408,10 +399,8 @@ public static class FlashcardEndpoints
 
         var uniqueCardIds = request.FlashcardIds.Distinct().ToArray();
 
-        if (uniqueCardIds.Length == 0)
-        {
-            return Results.BadRequest("At least one flashcard is required.");
-        }
+        var newCards = request.NewFlashcards ?? [];
+        if (ValidateDeckCards(uniqueCardIds, newCards) is { } validation) return Results.BadRequest(validation);
 
         var existingCardIds = await dbContext.Flashcards
             .Where(flashcard => uniqueCardIds.Contains(flashcard.LearningItemId))
@@ -434,7 +423,7 @@ public static class FlashcardEndpoints
             UpdatedAt = now
         };
 
-        AddDeckCards(deck, uniqueCardIds);
+        AddDeckCards(deck, [.. uniqueCardIds, .. await StageFlashcardsAsync(dbContext, newCards, now)]);
         dbContext.FlashcardDecks.Add(deck);
         await dbContext.SaveChangesAsync();
 
@@ -505,10 +494,8 @@ public static class FlashcardEndpoints
 
         var uniqueCardIds = request.FlashcardIds.Distinct().ToArray();
 
-        if (uniqueCardIds.Length == 0)
-        {
-            return Results.BadRequest("At least one flashcard is required.");
-        }
+        var newCards = request.NewFlashcards ?? [];
+        if (ValidateDeckCards(uniqueCardIds, newCards) is { } validation) return Results.BadRequest(validation);
 
         var deck = await dbContext.FlashcardDecks
             .Include(savedDeck => savedDeck.Cards)
@@ -533,12 +520,31 @@ public static class FlashcardEndpoints
         deck.Description = TrimOptional(request.Description);
         deck.DefaultSessionSize = request.DefaultSessionSize;
         deck.UpdatedAt = DateTime.UtcNow;
-        SyncDeckCards(deck, uniqueCardIds);
+        SyncDeckCards(deck, [.. uniqueCardIds, .. await StageFlashcardsAsync(dbContext, newCards, deck.UpdatedAt)]);
 
         await dbContext.SaveChangesAsync();
 
         var updated = await DeckQuery(dbContext).FirstAsync(savedDeck => savedDeck.Id == deck.Id);
         return Results.Ok(ToDeckResponse(updated));
+    }
+
+    private static string? ValidateDeckCards(Guid[] selected, IReadOnlyCollection<CreateFlashcardRequest> newCards) =>
+        newCards.Count > MaxBatchImportSize ? $"A session can add at most {MaxBatchImportSize} new flashcards per save."
+        : selected.Length + newCards.Count == 0 ? "At least one flashcard is required."
+        : ValidateFlashcardBatchRequest(newCards);
+
+    private static async Task<List<Guid>> StageFlashcardsAsync(
+        RepetitioDbContext dbContext, IReadOnlyCollection<CreateFlashcardRequest> requests, DateTime now)
+    {
+        var ids = new List<Guid>(requests.Count);
+        foreach (var request in requests)
+        {
+            var flashcard = CreateFlashcardEntity(request, now);
+            await TagAttachment.AttachTagsAsync(dbContext, flashcard.LearningItem, request.Tags, now);
+            dbContext.Flashcards.Add(flashcard);
+            ids.Add(flashcard.LearningItemId);
+        }
+        return ids;
     }
 
     /// <summary>

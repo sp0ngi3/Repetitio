@@ -269,6 +269,8 @@ public sealed record SaveFlashcardDeckRequest
     /// Gets the selected flashcard identifiers.
     /// </summary>
     public IReadOnlyCollection<Guid> FlashcardIds { get; init; } = [];
+
+    public IReadOnlyCollection<CreateFlashcardRequest>? NewFlashcards { get; init; }
 }
 
 /// <summary>

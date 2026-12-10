@@ -897,6 +897,7 @@ export interface SaveFlashcardDeckRequest {
   defaultSessionSize: number;
   /** Selected flashcard identifiers. */
   flashcardIds: string[];
+  newFlashcards?: CreateFlashcardRequest[];
 }
 
 /**

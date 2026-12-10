@@ -1597,6 +1597,42 @@ describe("App", () => {
     });
   });
 
+  it("adds a new card and JSON cards directly to a saved learning session", async () => {
+    vi.mocked(getFlashcardDeck).mockResolvedValueOnce({ ...flashcardDecks[0], cards: flashcards.slice(0, 2) });
+    vi.mocked(createFlashcard).mockClear();
+    vi.mocked(importFlashcardsBatch).mockClear();
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Flashcards" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New card" }));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "New session card" } });
+    fireEvent.change(screen.getByLabelText("Question"), { target: { value: "What is new?" } });
+    fireEvent.change(screen.getByLabelText("Explanation"), { target: { value: "A new answer" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add card to session draft" }));
+    expect(await screen.findByRole("button", { name: "Selected (3)" })).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+    const cards = [
+      { title: "Imported session card", question: "Imported question", explanation: "Imported answer" },
+      { title: "Discard this card", question: "Unused question", explanation: "Unused answer" }
+    ];
+    fireEvent.change(screen.getByLabelText("Or paste JSON"), { target: { value: JSON.stringify({ flashcards: cards }) } });
+    fireEvent.click(screen.getByRole("button", { name: "Review pasted JSON" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add to session draft" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Discard this card from selection" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save learning session" }));
+
+    expect(updateFlashcardDeck).toHaveBeenCalledWith("deck-1", expect.objectContaining({
+      flashcardIds: ["flashcard-1", "flashcard-2"],
+      newFlashcards: [
+        expect.objectContaining({ title: "New session card" }),
+        expect.objectContaining({ title: "Imported session card" })
+      ]
+    }));
+    expect(createFlashcard).not.toHaveBeenCalled();
+    expect(importFlashcardsBatch).not.toHaveBeenCalled();
+  });
+
   /**
    * Verifies that Flashcards can import a batch JSON file.
    */
