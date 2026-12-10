@@ -1,11 +1,13 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { FlashcardCode, FlashcardPlaygroundLinks, PlaygroundButton, PlaygroundFromBasics, PlaygroundProvider } from "./Playground";
+import { FlashcardText, FlashcardPlaygroundLinks, PlaygroundButton, PlaygroundFromBasics, PlaygroundProvider } from "./Playground";
 import { WikiMarkdownContent } from "./WikiMarkdownContent";
+import { playgroundRequest } from "./api";
 
 vi.mock("./api", async (importOriginal) => ({
   ...await importOriginal<typeof import("./api")>(),
-  getPlaygroundStatus: async () => ({ available: true })
+  getPlaygroundStatus: async () => ({ available: true }),
+  playgroundRequest: vi.fn()
 }));
 
 const source = "int count = 11;\nConsole.WriteLine(count);";
@@ -26,13 +28,14 @@ it("opens the editable C# snippet from Wiki and leaves other languages alone", a
 it("keeps an existing plain answer and opens a fenced answer without changing its prose", async () => {
   const answer = "A counter records the number of items.";
   render(<PlaygroundProvider>
-    <FlashcardCode text={answer} />
+    <FlashcardText text={answer} />
     <FlashcardPlaygroundLinks text={answer} />
-    <FlashcardCode text={fence} />
+    <FlashcardText text={fence} />
     <FlashcardPlaygroundLinks text={fence} />
   </PlaygroundProvider>);
   expect(screen.getByText(answer)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Open C# playground" }));
+  expect(screen.queryByText("Console.WriteLine(count);")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Open code example" }));
   expect(screen.getByLabelText("C# source code")).toHaveTextContent("int count = 11;");
 });
 
@@ -50,4 +53,21 @@ it("moves Basics breakpoints to the correct lines in the complete test program",
   </PlaygroundProvider>);
   fireEvent.click(screen.getByRole("button", { name: "Debug tests" }));
   await screen.findByText(/Breakpoints: 3/);
+});
+
+it("shows stepping controls when debugging and returns to Run after execution", async () => {
+  vi.mocked(playgroundRequest)
+    .mockResolvedValueOnce({ id: "debug-id", status: "paused", output: "", pause: 1,
+      frames: [{ name: "Main", line: 2, inSource: true }] })
+    .mockResolvedValueOnce({ id: "debug-id", status: "finished", output: "11" });
+  render(<PlaygroundProvider><PlaygroundButton source={source} /></PlaygroundProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Open C# playground" }));
+  const dialog = within(screen.getByRole("dialog"));
+  await dialog.findByText(/Click the gutter/);
+  expect(dialog.queryByRole("button", { name: "Step over" })).toBeNull();
+  fireEvent.click(dialog.getByRole("button", { name: "Debug" }));
+  fireEvent.click(await dialog.findByRole("button", { name: "Step over" }));
+  expect(playgroundRequest).toHaveBeenLastCalledWith({ id: "debug-id", action: "next" });
+  expect(await dialog.findByText("11")).toBeInTheDocument();
+  expect(dialog.getByRole("button", { name: "Run" })).toBeEnabled();
 });

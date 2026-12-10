@@ -1830,83 +1830,6 @@ textarea {
   font-weight: 900;
 }
 
-.flashcard-card {
-  display: block;
-  height: clamp(440px, 62vh, 640px);
-  min-height: 440px;
-  border: 0;
-  border-radius: var(--radius);
-  padding: 0;
-  text-align: left;
-  background: transparent;
-  perspective: 1400px;
-}
-
-.flashcard-card-inner {
-  position: relative;
-  display: block;
-  width: 100%;
-  height: 100%;
-  min-height: 440px;
-  transform-style: preserve-3d;
-  transition: transform 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.flashcard-card.is-flipped .flashcard-card-inner {
-  transform: rotateY(180deg);
-}
-
-.flashcard-card-face {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  align-content: start;
-  gap: 18px;
-  overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: clamp(24px, 5vw, 52px);
-  color: var(--text);
-  background:
-    linear-gradient(145deg, color-mix(in srgb, var(--on-accent) 98%, transparent), color-mix(in srgb, var(--text) 96%, transparent)),
-    var(--on-accent);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--shadow-color) 82%, transparent), 0 24px 48px color-mix(in srgb, var(--shadow-color) 12%, transparent);
-  backface-visibility: hidden;
-}
-
-.flashcard-card-back {
-  background:
-    linear-gradient(145deg, color-mix(in srgb, var(--text) 98%, transparent), color-mix(in srgb, var(--accent) 96%, transparent)),
-    var(--on-accent);
-  transform: rotateY(180deg);
-}
-
-.flashcard-card-face span {
-  color: var(--muted);
-  font-size: 0.78rem;
-  font-weight: 900;
-  text-transform: uppercase;
-}
-
-.flashcard-card-face strong {
-  display: block;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-  color: var(--text);
-  font-size: 1.1rem;
-  line-height: 1.7;
-}
-
-.flashcard-study-actions {
-  display: grid;
-  grid-template-columns: minmax(120px, 0.7fr) minmax(160px, 1fr) minmax(160px, 1fr);
-  gap: 10px;
-}
-
-.flashcard-study-actions button {
-  min-height: 48px;
-}
-
 @keyframes flashcard-rise {
   from {
     opacity: 0;
@@ -2518,7 +2441,6 @@ textarea {
 
 [data-theme="dark"] .flashcards-metric strong,
 [data-theme="dark"] .flashcard-record-title strong,
-[data-theme="dark"] .flashcard-card-face strong,
 [data-theme="dark"] .flashcard-import-panel code,
 [data-theme="dark"] .flashcard-import-draft-heading strong {
   color: var(--text);
@@ -2539,21 +2461,6 @@ textarea {
 [data-theme="dark"] .study-progress {
   border-color: var(--border);
   background: var(--canvas);
-}
-
-[data-theme="dark"] .flashcard-card-face {
-  border-color: var(--border);
-  color: var(--text);
-  background:
-    linear-gradient(145deg, color-mix(in srgb, var(--text) 98%, transparent), color-mix(in srgb, var(--text) 96%, transparent)),
-    var(--text);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--shadow-color) 4%, transparent), 0 24px 48px color-mix(in srgb, var(--shadow-color) 34%, transparent);
-}
-
-[data-theme="dark"] .flashcard-card-back {
-  background:
-    linear-gradient(145deg, color-mix(in srgb, var(--success) 98%, transparent), color-mix(in srgb, var(--accent-2) 96%, transparent)),
-    var(--text);
 }
 
 [data-theme="dark"] .status-notstarted,
@@ -2678,8 +2585,7 @@ textarea {
 [data-theme="dark"] .validation-box,
 [data-theme="dark"] .execution-panel,
 [data-theme="dark"] .test-result-row,
-[data-theme="dark"] .attempt-stats div,
-[data-theme="dark"] .flashcard-card {
+[data-theme="dark"] .attempt-stats div {
   border-color: var(--border);
   color: var(--text);
   background: var(--surface-soft);
@@ -3404,18 +3310,8 @@ textarea {
   }
 
   .flashcard-record,
-  .flashcard-import-review-actions,
-  .flashcard-study-actions {
+  .flashcard-import-review-actions {
     grid-template-columns: 1fr;
-  }
-
-  .flashcard-card {
-    height: min(68vh, 560px);
-    min-height: 360px;
-  }
-
-  .flashcard-card-inner {
-    min-height: 360px;
   }
 
   .flashcard-record-side {
@@ -3431,7 +3327,6 @@ textarea {
   .flashcard-record,
   .flashcard-session-card,
   .flashcard-import-draft,
-  .flashcard-card-inner,
   .flashcard-known-meter span,
   .theme-toggle,
   .theme-toggle-thumb,

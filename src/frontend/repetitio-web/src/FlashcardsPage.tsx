@@ -1,4 +1,5 @@
 import { ActionIcon } from "./ActionIcon";
+import { FlashcardText, FlashcardPlaygroundLinks } from "./Playground";
 import { ChangeEvent, FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import "./flashcardSessionEditor.css";
 import {
@@ -2184,33 +2185,29 @@ function StudySessionPage(props: StudySessionPageProps) {
           </div>
         </div>
 
-        <button
-          aria-pressed={props.session.isFlipped}
-          className={props.session.isFlipped ? "flashcard-card is-flipped" : "flashcard-card"}
-          type="button"
-          onClick={props.onFlip}
-        >
-          <span className="flashcard-card-inner">
-            <span className="flashcard-card-face flashcard-card-front">
-              <span>Question</span>
-              <strong>{card.question}</strong>
-            </span>
-            <span className="flashcard-card-face flashcard-card-back">
-              <span>Explanation</span>
-              <FlashcardCode text={card.explanation} />
-            </span>
-          </span>
-        </button>
+        <div className="flashcard-reading">
+          <section aria-label="Question">
+            <h4>Question</h4>
+            <FlashcardText text={card.question} />
+          </section>
+          {props.session.isFlipped && <section id="flashcard-answer" className="flashcard-reading-answer" aria-label="Answer">
+            <h4>Answer</h4>
+            <FlashcardText text={card.explanation} />
+            <div className="flashcard-reading-examples">
+              <FlashcardPlaygroundLinks text={`${card.question}\n\n${card.explanation}`} />
+            </div>
+          </section>}
+        </div>
 
-        <div className="flashcard-study-actions">
-          {props.session.isFlipped && <FlashcardPlaygroundLinks text={card.explanation} />}
-          <button className="secondary-button" type="button" onClick={props.onFlip}>
-            <ActionIcon label="Flip" />Flip
+        <div className="flashcard-review-actions">
+          <button className={props.session.isFlipped ? "secondary-button" : "primary-button"} type="button"
+            aria-expanded={props.session.isFlipped} aria-controls={props.session.isFlipped ? "flashcard-answer" : undefined} onClick={props.onFlip}>
+            {props.session.isFlipped ? "Hide answer" : "Show answer"}
           </button>
-          <button
+          {props.session.isFlipped && <><button
             className="danger-button"
             type="button"
-            disabled={!props.session.isFlipped || props.isSaving}
+            disabled={props.isSaving}
             onClick={() => props.onEvaluate(false)}
           >
             <ActionIcon label="Did not know" />Did not know
@@ -2218,11 +2215,11 @@ function StudySessionPage(props: StudySessionPageProps) {
           <button
             className="secondary-button"
             type="button"
-            disabled={!props.session.isFlipped || props.isSaving}
+            disabled={props.isSaving}
             onClick={() => props.onEvaluate(true)}
           >
             <ActionIcon label="Knew it" />Knew it
-          </button>
+          </button></>}
         </div>
       </section>
     </section>
@@ -2759,4 +2756,3 @@ function formatDate(value: string) {
     year: "numeric"
   }).format(new Date(value));
 }
-import { FlashcardCode, FlashcardPlaygroundLinks } from "./Playground";

@@ -97,16 +97,6 @@
   html[data-style] .wiki-wikipedia-page .wiki-markdown-toolbar button { min-height: 44px; padding: 8px; }
   html[data-style] .wiki-wikipedia-page .wiki-infobox dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
-  /* A single scrollable face avoids iOS 3-D backface hit-testing issues on long cards. */
-  html[data-style] .flashcard-card { height: clamp(280px, 48dvh, 620px); min-height: 0; width: 100%; perspective: none; }
-  html[data-style] .flashcard-card-inner { min-height: 0; transform: none; transition: none; }
-  html[data-style] .flashcard-card.is-flipped .flashcard-card-inner { transform: none; }
-  html[data-style] .flashcard-card-face { min-width: 0; padding: 22px; transform: none; backface-visibility: visible; -webkit-backface-visibility: visible; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
-  html[data-style] .flashcard-card-face strong { font-size: 17px; line-height: 1.7; }
-  html[data-style] .flashcard-card:not(.is-flipped) .flashcard-card-back,
-  html[data-style] .flashcard-card.is-flipped .flashcard-card-front { display: none; }
-  html[data-style] .flashcard-study-actions { position: sticky; bottom: 0; z-index: 5; padding: 10px 0 max(10px, env(safe-area-inset-bottom, 0px)); background: var(--canvas); grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); }
-  html[data-style] .flashcard-study-actions > button:first-child { grid-column: auto; }
   html[data-style] .flashcard-study-topbar { position: static; }
   html[data-style] .flashcard-study-meta { gap: 12px; flex-wrap: wrap; }
   html[data-style] .flashcard-study-meta h3 { overflow-wrap: anywhere; }
@@ -147,11 +137,8 @@ html[data-style] .mobile-sheet .wiki-left-rail { position: static; border: 0; pa
   html[data-style] .flashcards-metric { padding: 14px; border-bottom: 1px solid var(--border); }
   html[data-style] .flashcard-record { grid-template-columns: minmax(0, 1fr); }
   html[data-style] .flashcard-record-side { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-  html[data-style] .flashcard-study-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  html[data-style] .flashcard-study-actions > button:first-child { grid-column: 1 / -1; }
   html[data-style] .flashcard-study-meta { flex-direction: column; align-items: flex-start; }
   html[data-style] .flashcard-study-topbar .section-heading { align-items: flex-start; }
-  html[data-style] .flashcard-card-face { padding: 18px; }
   html[data-style] .flashcard-session-actions .compact-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   html[data-style] .flashcard-session-actions .compact-actions button:first-child { grid-column: 1 / -1; }
   html[data-style] .wiki-wikipedia-page .wiki-document { padding: 16px 12px; }
@@ -182,7 +169,6 @@ html[data-style] .mobile-sheet .wiki-left-rail { position: static; border: 0; pa
 }
 
 @media (max-height: 500px) and (pointer: coarse) {
-  html[data-style] .flashcard-card { height: 65dvh; min-height: 180px; }
   html[data-style] .wiki-learning-player { height: 92dvh; min-height: 260px; }
   html[data-style] .wiki-player-header small { display: none; }
 }

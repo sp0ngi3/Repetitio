@@ -943,7 +943,7 @@ describe("App", () => {
 
     expect(getFlashcardDeck).toHaveBeenCalledWith("deck-1");
     expect(await screen.findByRole("heading", { name: "CAP theorem" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Flip" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show answer" })).toBeInTheDocument();
   });
 
   /**
@@ -1403,12 +1403,12 @@ describe("App", () => {
 
       expect(screen.getByRole("checkbox", { name: "Shuffle" })).toBeChecked();
       fireEvent.click(screen.getByRole("button", { name: "Start" }));
-      fireEvent.click(await screen.findByRole("button", { name: "Flip" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Show answer" }));
 
       expect(screen.getByText(/low-high search interval/i)).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole("button", { name: "Knew it" }));
-      fireEvent.click(screen.getByRole("button", { name: "Flip" }));
+      fireEvent.click(screen.getByRole("button", { name: "Show answer" }));
       expect(screen.getByText(/consistency, availability, and partition tolerance/i)).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Knew it" }));
 
@@ -1449,12 +1449,12 @@ describe("App", () => {
 
     fireEvent.click(screen.getByRole("checkbox", { name: "Shuffle" }));
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Flip" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show answer" }));
 
     expect(screen.getByText(/consistency, availability, and partition tolerance/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Knew it" }));
-    fireEvent.click(screen.getByRole("button", { name: "Flip" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show answer" }));
     expect(screen.getByText(/low-high search interval/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Knew it" }));
 
@@ -1486,7 +1486,7 @@ describe("App", () => {
     expect(await screen.findByText("Interview flashcards")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Review missed" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Flip" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show answer" }));
 
     expect(createMissedFlashcardDeckSession).toHaveBeenCalledWith("deck-1");
     expect(screen.getByText(/consistency, availability, and partition tolerance/i)).toBeInTheDocument();

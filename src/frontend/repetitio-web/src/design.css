@@ -234,12 +234,8 @@ html[data-style] .flashcards-hero::before { content: none; }
 html[data-style] .flashcards-metric-strip { gap: 0; border-block: 1px solid var(--border); }
 html[data-style] .flashcards-metric { background: transparent; border: 0; border-right: 1px solid var(--border); border-radius: 0; }
 html[data-style] .flashcards-metric:last-child { border-right: 0; }
-html[data-style] :is(.flashcard-card-face, .flashcard-card, .wiki-study-flashcard) { border-radius: var(--radius); box-shadow: none; background: var(--surface); color: var(--text); }
-html[data-style] .flashcard-card-back { background: var(--accent-soft); }
+html[data-style] .wiki-study-flashcard { border-radius: var(--radius); box-shadow: none; background: var(--surface); color: var(--text); }
 html[data-style] .flashcard-study-shell { width: min(100%, 1040px); margin-inline: auto; min-height: 0; }
-html[data-style] .flashcard-card { height: clamp(300px, 44vh, 480px); min-height: 300px; }
-html[data-style] .flashcard-card-inner { min-height: 0; }
-html[data-style] .flashcard-card-face { padding: 28px; }
 html[data-style] .flashcard-record:hover, html[data-style] .flashcard-session-card:hover { border-color: var(--accent); box-shadow: 3px 3px 0 var(--accent-soft); }
 html[data-style] .notes-fab { display: flex; gap: 8px; align-items: center; padding: 10px 14px; min-height: 42px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--accent); color: var(--on-accent); box-shadow: 0 4px 12px color-mix(in srgb, var(--shadow-color) 12%, transparent); }
 html[data-style] .notes-companion { border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); box-shadow: 0 12px 40px color-mix(in srgb, var(--shadow-color) 18%, transparent); }
@@ -324,7 +320,7 @@ html[data-style="vaporwave"] .metric-card::after { content: ""; position: absolu
 html[data-style="vaporwave"] .metric-card:nth-child(even)::after { background: var(--accent-2); }
 html[data-style="vaporwave"] .metric-card:nth-child(even) svg { color: var(--accent-2); }
 html[data-style="vaporwave"] .wiki-page-contents { border-left: 2px solid var(--accent-2); }
-html[data-style="vaporwave"] :is(.flashcard-card-face, .wiki-study-flashcard) { border: 1px solid var(--accent-border); box-shadow: 4px 4px 0 var(--accent-2-soft); }
+html[data-style="vaporwave"] .wiki-study-flashcard { border: 1px solid var(--accent-border); box-shadow: 4px 4px 0 var(--accent-2-soft); }
 html[data-style="vaporwave"] .appearance-choice.selected { box-shadow: 4px 4px 0 var(--accent-2); }
 @media (max-width: 1050px) {
   html[data-style] .app-shell { width: calc(100% - 40px); }
@@ -332,10 +328,6 @@ html[data-style="vaporwave"] .appearance-choice.selected { box-shadow: 4px 4px 0
   html[data-style] .dashboard-focus-grid { gap: 24px; }
 }
 @media (max-width: 760px) {
-  html[data-style] .flashcard-card { height: min(38svh, 340px); min-height: 240px; }
-  html[data-style] .flashcard-card-face { padding: 20px; }
-  html[data-style] .flashcard-study-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  html[data-style] .flashcard-study-actions > button:first-child { grid-column: 1 / -1; }
   html[data-style] .flashcard-study-topbar .section-heading { flex-direction: row; text-align: left; }
   html[data-style] .flashcard-study-topbar h2 { font-size: 20px; }
   html[data-style] .app-shell { width: calc(100% - 28px); }

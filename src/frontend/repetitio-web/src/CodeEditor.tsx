@@ -38,6 +38,7 @@ interface CodeEditorProps {
   disabled?: boolean;
   extension?: Extension;
   allowExpand?: boolean;
+  compact?: boolean;
   onChange: (value: string) => void;
 }
 
@@ -201,7 +202,7 @@ export function CodeEditor(props: CodeEditorProps) {
         {props.allowExpand !== false && tool(expanded ? "Exit expanded editor" : "Expand editor", expanded ? <Minimize2 size={18} /> : <Maximize2 size={18} />, () => setExpanded(value => !value), expanded, false)}
       </div>
     </div>
-    <div className="code-touch-toolbar" role="toolbar" aria-label="Code editing tools">
+    {!props.compact && <div className="code-touch-toolbar" role="toolbar" aria-label="Code editing tools">
       {tool("Undo", <Undo2 size={17} />, () => edit(undo))}
       {tool("Redo", <Redo2 size={17} />, () => edit(redo))}
       <span className="code-tool-divider" />
@@ -212,17 +213,17 @@ export function CodeEditor(props: CodeEditorProps) {
         disabled={props.disabled} title={`Insert ${symbol}`} aria-label={`Insert ${symbol}`} onMouseDown={event => event.preventDefault()} onClick={() => insert(symbol)}>{symbol}</button>)}
       {tool("Move cursor left", <ChevronLeft size={17} />, () => edit(view => { const head = view.state.selection.main.head; view.dispatch({ selection: { anchor: Math.max(0, head - 1) }, scrollIntoView: true }); return true; }))}
       {tool("Move cursor right", <ChevronRight size={17} />, () => edit(view => { const head = view.state.selection.main.head; view.dispatch({ selection: { anchor: Math.min(view.state.doc.length, head + 1) }, scrollIntoView: true }); return true; }))}
-    </div>
+    </div>}
     <div className="code-workbench-editor" ref={host} />
     {error ? <p className="code-editor-error" role="alert">{error}</p> : null}
     <div className="code-workbench-status">
       <span>Ln {position.line}, Col {position.column}</span><span>Spaces: 4</span>
-      <div>{tool("Decrease code font size", <ZoomOut size={16} />, () => setFontSize(value => Math.max(12, value - 1)), undefined, fontSize <= 12)}
+      {!props.compact && <div>{tool("Decrease code font size", <ZoomOut size={16} />, () => setFontSize(value => Math.max(12, value - 1)), undefined, fontSize <= 12)}
         <span>{fontSize}px</span>{tool("Increase code font size", <ZoomIn size={16} />, () => setFontSize(value => Math.min(24, value + 1)), undefined, fontSize >= 24)}
         {props.allowClear !== false ? tool("Clear code", <Trash2 size={16} />, () => {
           if (window.confirm("Clear this code? You can undo this change in the editor.")) edit(view => { view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "" }, userEvent: "delete" }); return true; });
         }) : null}
-      </div>
+      </div>}
     </div>
   </div>, portalHost)}</div>;
 }
