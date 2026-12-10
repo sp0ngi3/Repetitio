@@ -54,9 +54,13 @@ it("debugs Basics inline and maps breakpoints and paused lines between the submi
   render(<DebuggerEditor code={source} onChange={vi.fn()} prepareDebug={prepareDebug}
     runAction={<button type="button">Run tests</button>} />);
   await screen.findByText(/Click the gutter/);
+  expect(screen.queryByRole("complementary", { name: "Execution details" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Wrap lines" })).toHaveAttribute("aria-pressed", "true");
   fireEvent.click(screen.getByRole("button", { name: "Toggle breakpoint" }));
   fireEvent.click(screen.getByRole("button", { name: "Debug tests" }));
   expect(await screen.findByText(/Paused at line 1/)).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Variables" })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Console" })).not.toBeInTheDocument();
   expect(prepareDebug).toHaveBeenCalledWith(source);
   expect(playgroundRequest).toHaveBeenLastCalledWith({
     action: "start", source: program, breakpoints: [2], debug: true

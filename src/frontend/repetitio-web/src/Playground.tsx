@@ -82,6 +82,7 @@ function useBreakpointEditor(lines: number[], setLines: (lines: number[]) => voi
       : Decoration.none),
     gutter({
       class: "playground-breakpoint-gutter",
+      renderEmptyElements: true,
       initialSpacer: () => breakpointMarker,
       lineMarker: (view, line) => lines.includes(view.state.doc.lineAt(line.from).number) ? breakpointMarker : null,
       domEventHandlers: {
@@ -260,6 +261,7 @@ export function DebuggerEditor({ code, onChange, close, editorId, runAction, pre
 
   const paused = state?.status === "paused";
   const running = state?.status === "running" || paused;
+  const showConsole = !!close || Boolean(state?.output);
   return <div ref={workspace} className={close ? "playground-shell" : "playground-shell playground-inline"}
     onKeyDown={event => {
       if (event.defaultPrevented) return;
@@ -296,16 +298,17 @@ export function DebuggerEditor({ code, onChange, close, editorId, runAction, pre
       {error && <p className="error-banner" role="alert">{error}</p>}
       <div className="playground-workspace">
         <CodeEditor id={editorId} language="csharp" value={code} onChange={onChange} disabled={working || running}
-          compact allowExpand={false} extension={editorExtension} label={editorId ? "Code" : "C# source code"}
+          compact allowExpand={false} wrapByDefault={prepareDebug ? true : undefined}
+          extension={editorExtension} label={editorId ? "Code" : "C# source code"}
           placeholder={prepareDebug ? "Write your solution here." : "Write a C# console program."} />
-        <aside className="playground-inspector" aria-label="Execution details">
-          <section><h3>Console</h3><pre>{state?.output || "No output yet."}</pre></section>
+        {(showConsole || paused) && <aside className="playground-inspector" aria-label="Execution details">
+          {showConsole && <section><h3>Console</h3><pre>{state?.output || "No output yet."}</pre></section>}
           {paused && <section key={state.pause}><h3>Variables</h3>
             <VariableList values={state.variables ?? []} id={state.id} />
             <h3>Call stack</h3>
             <ol>{state.frames?.map((frame, index) => <li key={index}>{frame.name}{editorLine(frame) !== null ? ` · line ${editorLine(frame)}` : ""}</li>)}</ol>
           </section>}
-        </aside>
+        </aside>}
       </div>
   </div>;
 }

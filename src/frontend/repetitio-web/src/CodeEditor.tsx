@@ -39,6 +39,7 @@ interface CodeEditorProps {
   extension?: Extension;
   allowExpand?: boolean;
   compact?: boolean;
+  wrapByDefault?: boolean;
   onChange: (value: string) => void;
 }
 
@@ -80,7 +81,7 @@ export function CodeEditor(props: CodeEditorProps) {
   latest.current = props;
   const [compartments] = useState(() => ({ language: new Compartment(), wrapping: new Compartment(),
     editable: new Compartment(), attributes: new Compartment(), dark: new Compartment(), extra: new Compartment() }));
-  const [wrap, setWrap] = useState(() => window.matchMedia?.("(max-width: 700px)").matches ?? false);
+  const [wrap, setWrap] = useState(() => props.wrapByDefault ?? window.matchMedia?.("(max-width: 700px)").matches ?? false);
   const [expanded, setExpanded] = useState(false);
   const [fontSize, setFontSize] = useState(14);
   const [position, setPosition] = useState({ line: 1, column: 1 });

@@ -56,6 +56,10 @@
 .playground-workspace .code-workbench .cm-editor { height: 100%; min-height: 0; }
 .playground-breakpoint-gutter { width: 22px; cursor: pointer; text-align: center; }
 .playground-breakpoint { color: #e44c5d; }
+.playground-breakpoint-gutter .cm-gutterElement:empty:hover::before {
+  content: "●";
+  color: var(--muted);
+}
 .playground-inspector {
   min-width: 0;
   overflow: auto;
@@ -69,17 +73,12 @@
 .playground-inspector pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .playground-current-line { background-color: color-mix(in srgb, var(--accent) 16%, transparent); }
 
-.playground-inline { container-type: inline-size; height: auto; min-height: 0; }
+.playground-inline { height: auto; min-height: 0; }
 .playground-inline .playground-controls { padding: 0; }
 .playground-inline .playground-status { margin-inline: 0; }
 .playground-inline .playground-workspace { padding: 0; grid-template-columns: minmax(0, 1fr); }
-.playground-inline .code-workbench-anchor { height: clamp(280px, 52dvh, 500px); }
+.playground-inline .code-workbench-anchor { height: clamp(320px, 60dvh, 640px); }
 .playground-inline .playground-inspector { max-height: 280px; overflow: auto; }
-
-@container (min-width: 700px) {
-  .playground-inline .playground-workspace { grid-template-columns: minmax(0, 1fr) minmax(185px, 30%); }
-  .playground-inline .playground-inspector { max-height: clamp(280px, 52dvh, 500px); }
-}
 
 .flashcard-readable-text {
   display: block;
