@@ -103,7 +103,7 @@ export function getPlaygroundStatus(): Promise<{ available: boolean }> {
   return requestJson("/api/playground/status");
 }
 
-export function getBasicsDebugProgram(slug: string, sourceCode: string): Promise<{ source: string }> {
+export function getBasicsDebugProgram(slug: string, sourceCode: string): Promise<{ source: string; lineOffset: number }> {
   return requestJson(`/api/basics/${encodeURIComponent(slug)}/debug-program`, {
     method: "POST", body: JSON.stringify({ sourceCode })
   });

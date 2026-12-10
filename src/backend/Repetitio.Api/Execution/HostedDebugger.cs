@@ -20,14 +20,18 @@ internal static class HostedDebugger
 
     public static void Map(WebApplication app)
     {
-        var available = app.Configuration.GetValue<bool>("Hosted:Enabled") &&
-            app.Configuration["Hosted:DebuggerSocket"] is { Length: > 0 };
+        var hosted = app.Configuration.GetValue<bool>("Hosted:Enabled");
+        var available = app.Configuration["Hosted:DebuggerSocket"] is { Length: > 0 } &&
+            (hosted || app.Environment.IsDevelopment());
+        var localOrigins = app.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
         var group = app.MapGroup("/api/playground");
         group.MapGet("/status", () => Results.Ok(new { available }));
         group.MapPost("/", async (HttpContext context, IHttpClientFactory clients, CancellationToken cancellationToken) =>
         {
             if (!available)
                 return Results.Json(new { error = "C# execution requires the isolated playground worker." }, statusCode: 503);
+            if (!hosted && !localOrigins.Contains(context.Request.Headers.Origin.ToString(), StringComparer.Ordinal))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
                 size.MaxRequestBodySize = MessageLimit;
 

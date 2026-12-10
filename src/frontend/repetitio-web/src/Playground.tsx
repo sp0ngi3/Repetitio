@@ -10,13 +10,24 @@ type Variable = { name: string; value: string; variablesReference: number };
 type Snapshot = { id: string; status: "running" | "paused" | "finished"; output: string; frames?: Frame[]; variables?: Variable[]; pause?: number };
 type Action = "continue" | "next" | "stepIn" | "stepOut" | "stop" | "poll" | "breakpoints";
 
-const OpenPlayground = createContext<((source?: string) => void) | null>(null);
+const consoleTemplate = `using System;
+
+internal static class Program
+{
+    static void Main(string[] args)
+    {
+        Console.WriteLine("Hello, World!");
+    }
+}
+`;
+
+const OpenPlayground = createContext<((source?: string, lines?: number[]) => void) | null>(null);
 
 export function PlaygroundProvider({ children }: { children: ReactNode }) {
-  const [source, setSource] = useState<string | null>(null);
-  return <OpenPlayground.Provider value={(code = "") => setSource(code)}>
+  const [example, setExample] = useState<{ source: string; lines: number[] } | null>(null);
+  return <OpenPlayground.Provider value={(source = consoleTemplate, lines = []) => setExample({ source, lines })}>
     {children}
-    {source !== null && <Playground source={source} close={() => setSource(null)} />}
+    {example && <Playground source={example.source} initialLines={example.lines} close={() => setExample(null)} />}
   </OpenPlayground.Provider>;
 }
 
@@ -29,7 +40,9 @@ export function PlaygroundButton({ source, floating = false }: { source?: string
   </button>;
 }
 
-export function PlaygroundFromBasics({ load, disabled }: { load: () => Promise<{ source: string }>; disabled: boolean }) {
+export function PlaygroundFromBasics({ load, disabled, lines }: {
+  load: () => Promise<{ source: string; lineOffset: number }>; disabled: boolean; lines: number[];
+}) {
   const open = useContext(OpenPlayground);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -38,7 +51,10 @@ export function PlaygroundFromBasics({ load, disabled }: { load: () => Promise<{
     <button type="button" className="secondary-button compact-button" disabled={disabled || loading} onClick={async () => {
       setLoading(true);
       setError("");
-      try { open((await load()).source); }
+      try {
+        const { source, lineOffset } = await load();
+        open(source, lines.map(line => line + lineOffset));
+      }
       catch (failure) { setError(failure instanceof Error ? failure.message : "Could not load the Basics tests."); }
       finally { setLoading(false); }
     }}>Debug tests</button>
@@ -81,10 +97,40 @@ class BreakpointMarker extends GutterMarker {
 }
 const breakpointMarker = new BreakpointMarker();
 
-function Playground({ source, close }: { source: string; close: () => void }) {
+export function useBreakpointEditor(lines: number[], setLines: (lines: number[]) => void,
+  toggle: (line: number) => void, activeLine: number | null = null) {
+  const handlers = useRef({ setLines, toggle });
+  handlers.current = { setLines, toggle };
+  return useMemo(() => [
+    EditorView.decorations.compute(["doc"], state => activeLine && activeLine <= state.doc.lines
+      ? Decoration.set([Decoration.line({ class: "playground-current-line" }).range(state.doc.line(activeLine).from)])
+      : Decoration.none),
+    gutter({
+      class: "playground-breakpoint-gutter",
+      initialSpacer: () => breakpointMarker,
+      lineMarker: (view, line) => lines.includes(view.state.doc.lineAt(line.from).number) ? breakpointMarker : null,
+      domEventHandlers: {
+        mousedown: (view, line) => { handlers.current.toggle(view.state.doc.lineAt(line.from).number); return true; }
+      }
+    }),
+    keymap.of([{ key: "F9", run: view => {
+      handlers.current.toggle(view.state.doc.lineAt(view.state.selection.main.head).number);
+      return true;
+    } }]),
+    EditorView.updateListener.of(update => {
+      if (!update.docChanged || !lines.length) return;
+      handlers.current.setLines(Array.from(new Set(lines.filter(line => line <= update.startState.doc.lines).map(line => {
+        const from = update.startState.doc.line(line).from;
+        return update.state.doc.lineAt(update.changes.mapPos(from, 1)).number;
+      }))));
+    })
+  ], [lines, activeLine]);
+}
+
+function Playground({ source, initialLines, close }: { source: string; initialLines: number[]; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [code, setCode] = useState(source);
-  const [lines, setLines] = useState<number[]>([]);
+  const [lines, setLines] = useState(initialLines);
   const [state, setState] = useState<Snapshot | null>(null);
   const [available, setAvailable] = useState<boolean | null>(null);
   const [error, setError] = useState("");
@@ -164,32 +210,7 @@ function Playground({ source, close }: { source: string; close: () => void }) {
     if (!session.current || await command("breakpoints", { breakpoints: changed })) setLines(changed);
   }
 
-  const updateBreakpoint = useRef(toggleBreakpoint);
-  updateBreakpoint.current = toggleBreakpoint;
-  const editorExtension = useMemo(() => [
-    EditorView.decorations.compute(["doc"], state => activeLine && activeLine <= state.doc.lines
-      ? Decoration.set([Decoration.line({ class: "playground-current-line" }).range(state.doc.line(activeLine).from)])
-      : Decoration.none),
-    gutter({
-      class: "playground-breakpoint-gutter",
-      initialSpacer: () => breakpointMarker,
-      lineMarker: (view, line) => lines.includes(view.state.doc.lineAt(line.from).number) ? breakpointMarker : null,
-      domEventHandlers: {
-        mousedown: (view, line) => { void updateBreakpoint.current(view.state.doc.lineAt(line.from).number); return true; }
-      }
-    }),
-    keymap.of([{ key: "F9", run: view => {
-      void updateBreakpoint.current(view.state.doc.lineAt(view.state.selection.main.head).number);
-      return true;
-    } }]),
-    EditorView.updateListener.of(update => {
-      if (!update.docChanged || !lines.length) return;
-      setLines(Array.from(new Set(lines.filter(line => line <= update.startState.doc.lines).map(line => {
-        const from = update.startState.doc.line(line).from;
-        return update.state.doc.lineAt(update.changes.mapPos(from, 1)).number;
-      }))));
-    })
-  ], [lines, activeLine]);
+  const editorExtension = useBreakpointEditor(lines, setLines, line => void toggleBreakpoint(line), activeLine);
 
   function getEditorView() {
     const content = dialog.current?.querySelector<HTMLElement>(".cm-content");
@@ -220,7 +241,7 @@ function Playground({ source, close }: { source: string; close: () => void }) {
     <div className="panel-heading"><h2>C# playground</h2>
       <button type="button" className="secondary-button compact-button" onClick={close}>Close</button>
     </div>
-    {available === false && <p role="status">Code execution is available on the hosted playground.</p>}
+    {available === false && <p role="status">The isolated C# worker is unavailable. Check your Docker Compose services.</p>}
     <div className="playground-controls" role="toolbar" aria-label="Debugger controls">
       <button type="button" disabled={working || running || !available || !code.trim()} onClick={() => start(false)}>Run</button>
       <button type="button" disabled={working || running || !available || !code.trim()} onClick={() => start(true)}>Debug (F5)</button>

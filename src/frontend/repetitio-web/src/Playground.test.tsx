@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { FlashcardCode, FlashcardPlaygroundLinks, PlaygroundProvider } from "./Playground";
+import { FlashcardCode, FlashcardPlaygroundLinks, PlaygroundButton, PlaygroundFromBasics, PlaygroundProvider } from "./Playground";
 import { WikiMarkdownContent } from "./WikiMarkdownContent";
 
 vi.mock("./api", async (importOriginal) => ({
@@ -34,4 +34,20 @@ it("keeps an existing plain answer and opens a fenced answer without changing it
   expect(screen.getByText(answer)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Open C# playground" }));
   expect(screen.getByLabelText("C# source code")).toHaveTextContent("int count = 11;");
+});
+
+it("opens the standalone editor with an explicit Main method", async () => {
+  render(<PlaygroundProvider><PlaygroundButton floating /></PlaygroundProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Open C# playground" }));
+  expect(screen.getByLabelText("C# source code")).toHaveTextContent("static void Main(string[] args)");
+  await screen.findByRole("button", { name: "Close" });
+});
+
+it("moves Basics breakpoints to the correct lines in the complete test program", async () => {
+  render(<PlaygroundProvider>
+    <PlaygroundFromBasics lines={[2]} disabled={false}
+      load={async () => ({ source: "// Harness prefix\n" + source, lineOffset: 1 })} />
+  </PlaygroundProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Debug tests" }));
+  await screen.findByText(/Breakpoints: 3/);
 });

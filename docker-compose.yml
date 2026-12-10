@@ -10,13 +10,20 @@ services:
       ConnectionStrings__Repetitio: Data Source=/data/repetitio.db
       Backup__Directory: /backups
       Backup__DailyEnabled: "true"
+      Hosted__DebuggerSocket: /run/repetitio-debugger/debug.sock
       Cors__AllowedOrigins__0: http://localhost:3000
       Cors__AllowedOrigins__1: http://localhost:5173
+      Cors__AllowedOrigins__2: http://127.0.0.1:3000
+      Cors__AllowedOrigins__3: http://127.0.0.1:5173
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       - ./data:/data
       - ./backups:/backups
+      - debugger-socket:/run/repetitio-debugger:ro
+    depends_on:
+      debugger:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "dotnet", "Repetitio.Api.dll", "--health-check"]
       interval: 5s
@@ -35,4 +42,12 @@ services:
       repetitio-api:
         condition: service_healthy
     ports:
-      - "3000:80"
+      - "127.0.0.1:3000:80"
+
+  debugger:
+    extends:
+      file: docker-compose.debugger.yml
+      service: debugger
+
+volumes:
+  debugger-socket:

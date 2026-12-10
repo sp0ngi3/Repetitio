@@ -35,9 +35,11 @@ public static class BasicExerciseEndpoints
             if (string.IsNullOrWhiteSpace(request.SourceCode) ||
                 request.SourceCode.Length > BasicExerciseExecutionService.MaximumSourceCodeLength)
                 return Results.BadRequest("Enter a valid Basics solution first.");
-            return executor.CreateDebugProgram(slug, request.SourceCode) is { } source
-                ? Results.Ok(new { source })
-                : Results.NotFound("This exercise has no C# test harness.");
+            if (executor.CreateDebugProgram(slug, request.SourceCode) is not { } source)
+                return Results.NotFound("This exercise has no C# test harness.");
+            var start = source.IndexOf(request.SourceCode, StringComparison.Ordinal);
+            var lineOffset = start < 0 ? 0 : source.AsSpan(0, start).Count('\n');
+            return Results.Ok(new { source, lineOffset });
         });
 
         return app;
