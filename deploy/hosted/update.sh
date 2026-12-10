@@ -37,7 +37,10 @@ if not desired["environment"].get(key) or key + "=" + desired["environment"][key
 ' "$api"
 dc build "${services[@]}"
 if [[ -f "$debugger_override" ]]; then
-    dc run --rm --no-deps -T --entrypoint python3 debugger /opt/debugger-smoke.py
+    if ! dc run --rm --no-deps -T --entrypoint python3 debugger /opt/debugger-smoke.py </dev/null; then
+        echo "Debugger smoke test failed. The running deployment has not been replaced." >&2
+        exit 1
+    fi
 fi
 
 umask 077
@@ -45,7 +48,7 @@ backup="/root/repetitio-before-update-$(date -u +%Y%m%dT%H%M%SZ).zip"
 dc stop tunnel
 trap 'dc start tunnel' EXIT
 printf 'Creating backup at %s\n' "$backup"
-dc exec -T web wget -T 3600 -qO- http://api:8080/api/backup/export > "$backup.partial"
+dc exec -T web wget -T 3600 -qO- http://api:8080/api/backup/export </dev/null > "$backup.partial"
 python3 -c '
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as archive:
@@ -56,8 +59,8 @@ mv -- "$backup.partial" "$backup"
 printf 'Verified backup: %s\n' "$backup"
 
 dc up -d --no-build --wait "${services[@]}"
-dc exec -T web wget -qO /dev/null http://127.0.0.1/api/health
-dc exec -T web wget -qO /dev/null http://127.0.0.1/api/wiki/tree
+dc exec -T web wget -qO /dev/null http://127.0.0.1/api/health </dev/null
+dc exec -T web wget -qO /dev/null http://127.0.0.1/api/wiki/tree </dev/null
 dc start tunnel
 trap - EXIT
 dc ps

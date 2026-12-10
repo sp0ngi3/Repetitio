@@ -66,7 +66,6 @@ static int AddOne(int input)
     wait(action("stepOut", id=identifier), "paused")
     state = wait(action("continue", id=identifier), "finished")
     assert state["output"].strip() == "11", state
-    print("C# playground breakpoint, step in/over/out, variables and console verified.")
 
 
 with tempfile.TemporaryDirectory() as directory:
@@ -77,6 +76,10 @@ with tempfile.TemporaryDirectory() as directory:
             while not os.path.exists(path) and time.monotonic() < deadline:
                 time.sleep(0.05)
             verify(path)
+            if worker.wait(timeout=5) != 0:
+                raise RuntimeError("The debugger worker did not exit cleanly.")
         finally:
             if worker.poll() is None:
                 worker.terminate()
+
+print("C# playground breakpoint, step in/over/out, variables and console verified.", flush=True)
