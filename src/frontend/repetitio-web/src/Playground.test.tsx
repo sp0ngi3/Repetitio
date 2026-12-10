@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { FlashcardText, FlashcardPlaygroundLinks, PlaygroundButton, PlaygroundFromBasics, PlaygroundProvider } from "./Playground";
+import { DebuggerEditor, FlashcardText, FlashcardPlaygroundLinks, PlaygroundButton, PlaygroundProvider } from "./Playground";
 import { WikiMarkdownContent } from "./WikiMarkdownContent";
 import { playgroundRequest } from "./api";
 
@@ -46,13 +46,25 @@ it("opens the standalone editor with an explicit Main method", async () => {
   await screen.findByRole("button", { name: "Close" });
 });
 
-it("moves Basics breakpoints to the correct lines in the complete test program", async () => {
-  render(<PlaygroundProvider>
-    <PlaygroundFromBasics lines={[2]} disabled={false}
-      load={async () => ({ source: "// Harness prefix\n" + source, lineOffset: 1 })} />
-  </PlaygroundProvider>);
+it("debugs Basics inline and maps breakpoints and paused lines between the submission and test program", async () => {
+  const program = "// Harness prefix\n" + source;
+  const prepareDebug = vi.fn(async () => ({ source: program, lineOffset: 1 }));
+  vi.mocked(playgroundRequest).mockResolvedValueOnce({ id: "basics", status: "paused", output: "",
+    frames: [{ name: "Solution", line: 2, inSource: true }] }).mockResolvedValueOnce({ status: "finished", output: "" });
+  render(<DebuggerEditor code={source} onChange={vi.fn()} prepareDebug={prepareDebug}
+    runAction={<button type="button">Run tests</button>} />);
+  await screen.findByText(/Click the gutter/);
+  fireEvent.click(screen.getByRole("button", { name: "Toggle breakpoint" }));
   fireEvent.click(screen.getByRole("button", { name: "Debug tests" }));
-  await screen.findByText(/Breakpoints: 3/);
+  expect(await screen.findByText(/Paused at line 1/)).toBeInTheDocument();
+  expect(prepareDebug).toHaveBeenCalledWith(source);
+  expect(playgroundRequest).toHaveBeenLastCalledWith({
+    action: "start", source: program, breakpoints: [2], debug: true
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("button", { name: "Run tests" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  await screen.findByText(/Finished/);
 });
 
 it("shows stepping controls when debugging and returns to Run after execution", async () => {

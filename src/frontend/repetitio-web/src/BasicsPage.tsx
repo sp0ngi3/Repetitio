@@ -2,8 +2,7 @@ import { ActionIcon } from "./ActionIcon";
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { createPracticeSession, executeBasicExercise, getBasicsDebugProgram } from "./api";
-import { CodeEditor } from "./CodeEditor";
-import { PlaygroundFromBasics, useBreakpointEditor } from "./Playground";
+import { DebuggerEditor } from "./Playground";
 import { getPracticeAgeClass } from "./practiceAge";
 import { sortByLastPracticed, type LastPracticedSort } from "./practiceSort";
 import { createDefaultNextReviewDate, toNextReviewTimestamp, type ReviewSchedulePreset } from "./reviewSchedule";
@@ -83,16 +82,10 @@ export function BasicsPage(props: BasicsPageProps) {
   const [currentPage, setCurrentPage] = useState(1);
   const [activeProblemTab, setActiveProblemTab] = useState<BasicsProblemTab>("description");
   const [attemptForm, setAttemptForm] = useState<BasicsAttemptForm>({ codeDraft: "" });
-  const [breakpoints, setBreakpoints] = useState<{ slug: string | null; lines: number[] }>({ slug: null, lines: [] });
   const [executionResult, setExecutionResult] = useState<ExecuteBasicExerciseResponse | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const lines = breakpoints.slug === selectedSlug ? breakpoints.lines : [];
-  const setLines = (next: number[]) => setBreakpoints({ slug: selectedSlug, lines: next });
-  const debuggerExtension = useBreakpointEditor(lines, setLines, line =>
-    setLines(lines.includes(line) ? lines.filter(value => value !== line) : [...lines, line]));
-
   const selectedExercise = useMemo(
     () => props.basicExercises.find((exercise) => exercise.slug === selectedSlug) ?? null,
     [props.basicExercises, selectedSlug]
@@ -299,22 +292,17 @@ export function BasicsPage(props: BasicsPageProps) {
             <form className="attempt-form" onSubmit={handleAttemptSubmit}>
               <div className="editor-field">
                 <label htmlFor="basics-code-editor">Code</label>
-                <CodeEditor
+                <DebuggerEditor
                   key={selectedExercise.slug}
-                  id="basics-code-editor"
-                  label="Code"
-                  language={selectedExercise.language}
-                  value={attemptForm.codeDraft}
-                  extension={debuggerExtension}
+                  editorId="basics-code-editor"
+                  code={attemptForm.codeDraft}
                   onChange={(value) => updateAttemptForm("codeDraft", value)}
-                  placeholder="Write your solution here."
-                  toolbarEnd={<>
-                    <button className="secondary-button compact-button" type="button" onClick={handleRunTests} disabled={isRunning}>
+                  prepareDebug={source => getBasicsDebugProgram(selectedExercise.slug, source)}
+                  runAction={
+                    <button className="primary-button compact-button" type="button" onClick={handleRunTests} disabled={isRunning}>
                       <ActionIcon label="Run tests" />{isRunning ? "Running..." : "Run tests"}
                     </button>
-                    <PlaygroundFromBasics key={selectedExercise.slug} disabled={!attemptForm.codeDraft.trim()} lines={lines}
-                      load={() => getBasicsDebugProgram(selectedExercise.slug, attemptForm.codeDraft)} />
-                  </>}
+                  }
                 />
               </div>
 

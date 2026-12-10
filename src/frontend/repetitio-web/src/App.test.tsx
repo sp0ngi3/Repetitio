@@ -68,6 +68,7 @@ import type {
 } from "./types";
 
 vi.mock("./api", () => ({
+  getPlaygroundStatus: async () => ({ available: true }),
   completeFlashcardSession: vi.fn(),
   createFlashcard: vi.fn(),
   createFlashcardDeck: vi.fn(),

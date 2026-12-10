@@ -21,13 +21,13 @@ internal static class Program
 }
 `;
 
-const OpenPlayground = createContext<((source?: string, lines?: number[]) => void) | null>(null);
+const OpenPlayground = createContext<((source?: string) => void) | null>(null);
 
 export function PlaygroundProvider({ children }: { children: ReactNode }) {
-  const [example, setExample] = useState<{ source: string; lines: number[] } | null>(null);
-  return <OpenPlayground.Provider value={(source = consoleTemplate, lines = []) => setExample({ source, lines })}>
+  const [example, setExample] = useState<string | null>(null);
+  return <OpenPlayground.Provider value={(source = consoleTemplate) => setExample(source)}>
     {children}
-    {example && <Playground source={example.source} initialLines={example.lines} close={() => setExample(null)} />}
+    {example !== null && <Playground source={example} close={() => setExample(null)} />}
   </OpenPlayground.Provider>;
 }
 
@@ -38,28 +38,6 @@ export function PlaygroundButton({ source, floating = false, label }: { source?:
     aria-label={label ?? "Open C# playground"} title={label ?? "Open C# playground"} onClick={() => open(source)}>
     <Terminal size={18} aria-hidden="true" />{!floating && (label ?? "Playground")}
   </button>;
-}
-
-export function PlaygroundFromBasics({ load, disabled, lines }: {
-  load: () => Promise<{ source: string; lineOffset: number }>; disabled: boolean; lines: number[];
-}) {
-  const open = useContext(OpenPlayground);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  if (!open) return null;
-  return <>
-    <button type="button" className="secondary-button compact-button" disabled={disabled || loading} onClick={async () => {
-      setLoading(true);
-      setError("");
-      try {
-        const { source, lineOffset } = await load();
-        open(source, lines.map(line => line + lineOffset));
-      }
-      catch (failure) { setError(failure instanceof Error ? failure.message : "Could not load the Basics tests."); }
-      finally { setLoading(false); }
-    }}>Debug tests</button>
-    {error && <span role="alert">{error}</span>}
-  </>;
 }
 
 function flashcardSnippets(text: string) {
@@ -94,7 +72,7 @@ class BreakpointMarker extends GutterMarker {
 }
 const breakpointMarker = new BreakpointMarker();
 
-export function useBreakpointEditor(lines: number[], setLines: (lines: number[]) => void,
+function useBreakpointEditor(lines: number[], setLines: (lines: number[]) => void,
   toggle: (line: number) => void, activeLine: number | null = null) {
   const handlers = useRef({ setLines, toggle });
   handlers.current = { setLines, toggle };
@@ -124,10 +102,33 @@ export function useBreakpointEditor(lines: number[], setLines: (lines: number[])
   ], [lines, activeLine]);
 }
 
-function Playground({ source, initialLines, close }: { source: string; initialLines: number[]; close: () => void }) {
+function Playground({ source, close }: { source: string; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [code, setCode] = useState(source);
-  const [lines, setLines] = useState(initialLines);
+  useEffect(() => {
+    const element = dialog.current!;
+    if (typeof element.showModal === "function") element.showModal();
+    else element.setAttribute("open", "");
+  }, []);
+  return <dialog ref={dialog} className="playground-dialog" aria-label="C# playground"
+    onCancel={event => { event.preventDefault(); close(); }}>
+    <DebuggerEditor code={code} onChange={setCode} close={close} />
+  </dialog>;
+}
+
+interface DebuggerEditorProps {
+  code: string;
+  onChange: (source: string) => void;
+  close?: () => void;
+  editorId?: string;
+  runAction?: ReactNode;
+  prepareDebug?: (source: string) => Promise<{ source: string; lineOffset: number }>;
+}
+
+export function DebuggerEditor({ code, onChange, close, editorId, runAction, prepareDebug }: DebuggerEditorProps) {
+  const workspace = useRef<HTMLDivElement>(null);
+  const mapping = useRef<{ offset: number; lineCount: number } | null>(null);
+  const [lines, setLines] = useState<number[]>([]);
   const [state, setState] = useState<Snapshot | null>(null);
   const [available, setAvailable] = useState<boolean | null>(null);
   const [error, setError] = useState("");
@@ -136,15 +137,17 @@ function Playground({ source, initialLines, close }: { source: string; initialLi
   const pending = useRef(false);
   const poll = useRef<Promise<boolean> | null>(null);
   const session = useRef<string | null>(null);
-  const activeLine = state?.status === "paused" && state.frames?.[0]?.inSource ? state.frames[0].line : null;
+  function editorLine(frame: Frame | undefined) {
+    if (!frame?.inSource) return null;
+    const line = frame.line - (mapping.current?.offset ?? 0);
+    return line > 0 && (!mapping.current || line <= mapping.current.lineCount) ? line : null;
+  }
+  const activeLine = state?.status === "paused" ? editorLine(state.frames?.[0]) : null;
 
   useEffect(() => {
     alive.current = true;
-    const element = dialog.current!;
-    if (typeof element.showModal === "function") element.showModal();
-    else element.setAttribute("open", "");
     const focusFrame = window.requestAnimationFrame(() => {
-      if (window.matchMedia?.("(pointer: fine)").matches) getEditorView()?.focus();
+      if (close && window.matchMedia?.("(pointer: fine)").matches) getEditorView()?.focus();
     });
     getPlaygroundStatus().then(result => { if (alive.current) setAvailable(result.available); })
       .catch(() => { if (alive.current) setAvailable(false); });
@@ -196,8 +199,33 @@ function Playground({ source, initialLines, close }: { source: string; initialLi
     finally { poll.current = null; }
   }
 
-  function start(debug: boolean) {
-    if (!session.current && available && code.trim()) void send({ action: "start", source: code, breakpoints: lines, debug });
+  async function start(debug: boolean) {
+    if (session.current || pending.current || !available || !code.trim()) return;
+    let source = code;
+    mapping.current = null;
+    if (prepareDebug) {
+      pending.current = true;
+      setWorking(true);
+      setError("");
+      try {
+        const program = await prepareDebug(code);
+        source = program.source;
+        mapping.current = { offset: program.lineOffset, lineCount: code.split("\n").length };
+      } catch (failure) {
+        if (alive.current) {
+          setError(failure instanceof Error ? failure.message : "Could not load the Basics tests.");
+          setWorking(false);
+        }
+        return;
+      } finally {
+        pending.current = false;
+      }
+    }
+    if (alive.current) void send({ action: "start", source, breakpoints: programLines(lines), debug });
+  }
+
+  function programLines(editorLines: number[]) {
+    return editorLines.map(line => line + (mapping.current?.offset ?? 0));
   }
 
   useEffect(() => {
@@ -207,14 +235,15 @@ function Playground({ source, initialLines, close }: { source: string; initialLi
   }, [state?.status, state?.id]);
 
   async function toggleBreakpoint(line: number) {
+    if (working) return;
     const changed = lines.includes(line) ? lines.filter(value => value !== line) : [...lines, line];
-    if (!session.current || await command("breakpoints", { breakpoints: changed })) setLines(changed);
+    if (!session.current || await command("breakpoints", { breakpoints: programLines(changed) })) setLines(changed);
   }
 
   const editorExtension = useBreakpointEditor(lines, setLines, line => void toggleBreakpoint(line), activeLine);
 
   function getEditorView() {
-    const content = dialog.current?.querySelector<HTMLElement>(".cm-content");
+    const content = workspace.current?.querySelector<HTMLElement>(".cm-content");
     return content ? EditorView.findFromDOM(content) : null;
   }
 
@@ -231,20 +260,19 @@ function Playground({ source, initialLines, close }: { source: string; initialLi
 
   const paused = state?.status === "paused";
   const running = state?.status === "running" || paused;
-  return <dialog ref={dialog} className="playground-dialog" onCancel={event => { event.preventDefault(); close(); }}
-    aria-label="C# playground"
+  return <div ref={workspace} className={close ? "playground-shell" : "playground-shell playground-inline"}
     onKeyDown={event => {
       if (event.defaultPrevented) return;
       const action = event.key === "F10" ? "next" : event.key === "F11" ? (event.shiftKey ? "stepOut" : "stepIn") : null;
       if (action) { event.preventDefault(); if (paused) void command(action); }
-      if (event.key === "F5") { event.preventDefault(); if (paused) void command("continue"); else start(true); }
+      if (event.key === "F5") { event.preventDefault(); if (paused) void command("continue"); else void start(true); }
     }}>
-    <div className="playground-shell">
-      <header className="playground-header">
+      {close && <header className="playground-header">
         <h2>C# playground</h2>
         <button type="button" className="secondary-button compact-button" onClick={close}>Close</button>
-      </header>
+      </header>}
       <div className="playground-controls" role="group" aria-label="Debugger controls">
+        {runAction}
         {running ? <>
           <button type="button" className="primary-button" disabled={working || !paused} title="Continue (F5)" onClick={() => void command("continue")}>Continue</button>
           <button type="button" className="secondary-button" disabled={working || !paused} title="Step over (F10)" onClick={() => void command("next")}>Step over</button>
@@ -252,8 +280,8 @@ function Playground({ source, initialLines, close }: { source: string; initialLi
           <button type="button" className="secondary-button" disabled={working || !paused} title="Step out (Shift+F11)" onClick={() => void command("stepOut")}>Step out</button>
           <button type="button" className="danger-button" disabled={working} onClick={() => void command("stop")}>Stop</button>
         </> : <>
-          <button type="button" className="primary-button" disabled={working || !available || !code.trim()} onClick={() => start(false)}>Run</button>
-          <button type="button" className="secondary-button" disabled={working || !available || !code.trim()} title="Debug (F5)" onClick={() => start(true)}>Debug</button>
+          {!runAction && <button type="button" className="primary-button" disabled={working || !available || !code.trim()} onClick={() => void start(false)}>Run</button>}
+          <button type="button" className="secondary-button" disabled={working || !available || !code.trim()} title="Debug (F5)" onClick={() => void start(true)}>{prepareDebug ? "Debug tests" : "Debug"}</button>
         </>}
         <button type="button" className="secondary-button" title="Toggle breakpoint on the current line (F9)" disabled={working} onClick={() => {
           const view = getEditorView();
@@ -263,23 +291,23 @@ function Playground({ source, initialLines, close }: { source: string; initialLi
       <p className="playground-status" role="status">{available === false ? "The C# worker is unavailable."
         : available === null ? "Connecting to the C# worker…"
         : working && !running ? "Building C#…" : activeLine ? `Paused at line ${activeLine}`
-        : paused ? "Paused" : running ? "Running…" : state?.status === "finished" ? "Finished" : "Click the gutter or press F9 to set a breakpoint."}
+        : paused ? (prepareDebug ? "Paused in the test harness" : "Paused") : running ? "Running…" : state?.status === "finished" ? "Finished" : "Click the gutter or press F9 to set a breakpoint."}
         {lines.length > 0 && ` · Breakpoints: ${[...lines].sort((a, b) => a - b).join(", ")}`}</p>
       {error && <p className="error-banner" role="alert">{error}</p>}
       <div className="playground-workspace">
-        <CodeEditor language="csharp" value={code} onChange={setCode} disabled={working || running}
-          compact allowExpand={false} extension={editorExtension} label="C# source code" placeholder="Write a C# console program." />
+        <CodeEditor id={editorId} language="csharp" value={code} onChange={onChange} disabled={working || running}
+          compact allowExpand={false} extension={editorExtension} label={editorId ? "Code" : "C# source code"}
+          placeholder={prepareDebug ? "Write your solution here." : "Write a C# console program."} />
         <aside className="playground-inspector" aria-label="Execution details">
           <section><h3>Console</h3><pre>{state?.output || "No output yet."}</pre></section>
           {paused && <section key={state.pause}><h3>Variables</h3>
             <VariableList values={state.variables ?? []} id={state.id} />
             <h3>Call stack</h3>
-            <ol>{state.frames?.map((frame, index) => <li key={index}>{frame.name}{frame.line > 0 && ` · line ${frame.line}`}</li>)}</ol>
+            <ol>{state.frames?.map((frame, index) => <li key={index}>{frame.name}{editorLine(frame) !== null ? ` · line ${editorLine(frame)}` : ""}</li>)}</ol>
           </section>}
         </aside>
       </div>
-    </div>
-  </dialog>;
+  </div>;
 }
 
 function VariableList({ values, id }: { values: Variable[]; id: string }) {
