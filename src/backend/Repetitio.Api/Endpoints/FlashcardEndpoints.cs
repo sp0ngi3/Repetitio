@@ -320,10 +320,12 @@ public static class FlashcardEndpoints
         string? tag,
         string? sort,
         bool? archived,
+        bool? due,
+        string? pinnedIds,
         int page = 1,
         int pageSize = 10)
     {
-        var query = DeckQuery(dbContext).AsNoTracking()
+        var query = dbContext.FlashcardDecks.AsNoTracking()
             .Where(deck => deck.IsArchived == (archived ?? false));
 
         if (!string.IsNullOrWhiteSpace(search))
@@ -354,17 +356,58 @@ public static class FlashcardEndpoints
                 deckCard.Flashcard.LearningItem.Tags.Any(itemTag => itemTag.Tag.Name == normalizedTag)));
         }
 
+        if (due == true)
+        {
+            var now = DateTime.UtcNow;
+            query = query.Where(deck => deck.NextReviewAt <= now &&
+                deck.Cards.Any(card => !card.Flashcard.IsArchived));
+        }
+
+        if (pinnedIds is not null)
+        {
+            var ids = pinnedIds.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(id => Guid.TryParse(id, out var guid) ? guid : Guid.Empty)
+                .Where(id => id != Guid.Empty).Distinct().ToArray();
+            query = query.Where(deck => ids.Contains(deck.Id));
+        }
+
         var normalizedPage = NormalizePage(page);
         var normalizedPageSize = NormalizePageSize(pageSize);
         var totalCount = await query.CountAsync();
         var decks = await ApplyDeckSort(query, sort)
             .Skip((normalizedPage - 1) * normalizedPageSize)
             .Take(normalizedPageSize)
-            .ToListAsync();
+            .Select(deck => new FlashcardDeckSummaryResponse
+            {
+                Id = deck.Id,
+                Name = deck.Name,
+                Description = deck.Description,
+                IsArchived = deck.IsArchived,
+                CardCount = deck.Cards.Count(card => !card.Flashcard.IsArchived),
+                DefaultSessionSize = deck.DefaultSessionSize,
+                TotalRuns = deck.TotalRuns,
+                TotalReviews = deck.Reviews.Count,
+                KnownReviews = deck.Reviews.Count(review => review.KnewAnswer),
+                LastPracticedAt = deck.LastPracticedAt,
+                NextReviewAt = deck.NextReviewAt,
+                CreatedAt = deck.CreatedAt,
+                UpdatedAt = deck.UpdatedAt,
+                Tags = Array.Empty<string>()
+            })
+            .ToArrayAsync();
+
+        var pageIds = decks.Select(deck => deck.Id).ToArray();
+        var pageTags = await dbContext.FlashcardDeckCards.AsNoTracking()
+            .Where(card => pageIds.Contains(card.DeckId))
+            .Join(dbContext.LearningItemTags, card => card.FlashcardLearningItemId, tag => tag.LearningItemId,
+                (card, tag) => new { card.DeckId, tag.Tag.Name })
+            .Distinct()
+            .ToArrayAsync();
+        var tagsByDeck = pageTags.ToLookup(tag => tag.DeckId, tag => tag.Name);
 
         return Results.Ok(new PagedFlashcardDeckResponse
         {
-            Items = decks.Select(ToDeckSummaryResponse).ToArray(),
+            Items = decks.Select(deck => deck with { Tags = tagsByDeck[deck.Id].Order(StringComparer.Ordinal).ToArray() }).ToArray(),
             Tags = tags,
             TotalCount = totalCount,
             Page = normalizedPage,

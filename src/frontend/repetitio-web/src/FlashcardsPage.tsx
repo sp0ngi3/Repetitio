@@ -2,6 +2,7 @@ import { ActionIcon } from "./ActionIcon";
 import { FlashcardText, FlashcardPlaygroundLinks } from "./Playground";
 import { ChangeEvent, FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import "./flashcardSessionEditor.css";
+import "./flashcardWorkspace.css";
 import {
   completeFlashcardSession,
   createFlashcard,
@@ -20,7 +21,6 @@ import {
   updateFlashcardDeck
 } from "./api";
 import { confirmDelete } from "./confirmDelete";
-import { getPracticeAgeClass } from "./practiceAge";
 import type {
   CompleteFlashcardReviewRequest,
   CreateFlashcardRequest,
@@ -41,7 +41,29 @@ type FlashcardView = "dashboard" | "new-card" | "edit-card" | "new-deck" | "edit
 /**
  * Dashboard sub-views.
  */
-type FlashcardsDashboardMode = "sessions" | "cards";
+type FlashcardsDashboardMode = "study" | "sessions" | "cards";
+type StudyQueue = "due" | "pinned";
+
+const resumeKey = "repetitio.flashcards.study.v1";
+const pinsKey = "repetitio.flashcards.pins.v1";
+const filtersKey = "repetitio.flashcards.filters.v1";
+
+function readPreference<T>(key: string, fallback: T): T {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? "null") ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writePreference(key: string, value: unknown) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Study remains available when this browser disallows storage.
+  }
+}
 
 /**
  * Flashcard sort modes supported by the API.
@@ -114,8 +136,6 @@ interface FlashcardDeckForm {
  * Flashcard list filters.
  */
 interface FlashcardFilters {
-  /** Text search. */
-  search: string;
   /** Status filter. */
   status: LearningItemStatus | "";
   /** Difficulty filter. */
@@ -130,8 +150,6 @@ interface FlashcardFilters {
  * Saved learning session list filters.
  */
 interface LearningSessionFilters {
-  /** Text search. */
-  search: string;
   /** Tag filter. */
   tag: string;
   /** Sort mode. */
@@ -161,6 +179,15 @@ interface FlashcardImportSessionForm {
 /**
  * Active study session state.
  */
+interface StudyCheckpoint {
+  deckId: string;
+  deckName: string;
+  order: string[];
+  currentId: string | null;
+  isShuffled: boolean;
+  reviews: CompleteFlashcardReviewRequest[];
+}
+
 interface StudySession {
   /** Deck used for the session. */
   deck: FlashcardDeck;
@@ -265,23 +292,28 @@ interface FlashcardsPageProps {
 export function FlashcardsPage(props: FlashcardsPageProps) {
   const [view, setView] = useState<FlashcardView>("dashboard");
   const [dashboardMode, setDashboardMode] = useState<FlashcardsDashboardMode>("sessions");
+  const [search, setSearch] = useState("");
+  const [studyQueue, setStudyQueue] = useState<StudyQueue>("due");
+  const [pinnedIds, setPinnedIds] = useState(() => readPreference<string[]>(pinsKey, []));
+  const [savedFilters, setSavedFilters] = useState(() => readPreference<string[]>(filtersKey, []));
+  const [checkpoints, setCheckpoints] = useState(() => readPreference<StudyCheckpoint[]>(resumeKey, []));
+  const checkpoint = checkpoints[0];
   const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
   const [flashcardTotalCount, setFlashcardTotalCount] = useState(0);
   const [flashcardAvailableTags, setFlashcardAvailableTags] = useState<string[]>([]);
   const [showArchivedCards, setShowArchivedCards] = useState(false);
   const [showArchivedDecks, setShowArchivedDecks] = useState(false);
+  const [previewDeckId, setPreviewDeckId] = useState<string | null>(null);
   const [decks, setDecks] = useState<FlashcardDeckSummary[]>([]);
   const [deckTotalCount, setDeckTotalCount] = useState(0);
   const [deckAvailableTags, setDeckAvailableTags] = useState<string[]>([]);
   const [filters, setFilters] = useState<FlashcardFilters>({
-    search: "",
     status: "",
     difficulty: "",
     tag: "",
     sort: "priority"
   });
   const [deckFilters, setDeckFilters] = useState<LearningSessionFilters>({
-    search: "",
     tag: "",
     sort: "last-practiced-oldest"
   });
@@ -306,6 +338,8 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
   const [currentPage, setCurrentPage] = useState(1);
   const [deckPage, setDeckPage] = useState(1);
   const [pickerPage, setPickerPage] = useState(1);
+  const cardsRequest = useRef(0);
+  const decksRequest = useRef(0);
   const [isLoadingCards, setIsLoadingCards] = useState(true);
   const [isLoadingDecks, setIsLoadingDecks] = useState(true);
   const [isLoadingPicker, setIsLoadingPicker] = useState(false);
@@ -317,8 +351,8 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
   const [importSessionForm, setImportSessionForm] = useState<FlashcardImportSessionForm>(emptyImportSessionForm);
   const [showImportExample, setShowImportExample] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const debouncedCardSearch = useDebouncedValue(filters.search, searchDebounceMs);
-  const debouncedDeckSearch = useDebouncedValue(deckFilters.search, searchDebounceMs);
+  const debouncedSearch = useDebouncedValue(search, searchDebounceMs);
+  const isStudyQueue = dashboardMode === "study";
   const debouncedPickerSearch = useDebouncedValue(pickerSearch, searchDebounceMs);
 
   const flashcardPageCount = Math.max(1, Math.ceil(flashcardTotalCount / flashcardsPageSize));
@@ -328,17 +362,13 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
     () => deckForm.selectedCardIds.map((id) => selectedCardLookup[id]).filter(Boolean),
     [deckForm.selectedCardIds, selectedCardLookup]
   );
-  const visibleDueCount = useMemo(() => flashcards.filter(isDueForReview).length, [flashcards]);
-  const visibleKnownRate = useMemo(() => calculateKnownRate(flashcards), [flashcards]);
-  const visibleDeckRunCount = useMemo(
-    () => decks.reduce((totalRuns, deck) => totalRuns + deck.totalRuns, 0),
-    [decks]
-  );
+  const previewDeck = decks.find(deck => deck.id === previewDeckId);
 
   /**
    * Loads one page of flashcards from the API.
    */
   async function loadFlashcards() {
+    const requestId = ++cardsRequest.current;
     setError(null);
     setIsLoadingCards(true);
 
@@ -346,17 +376,19 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
       const response = await getFlashcards({
         ...filters,
         archived: showArchivedCards,
-        search: debouncedCardSearch,
+        search: debouncedSearch,
         page: currentPage,
         pageSize: flashcardsPageSize
       });
+      if (requestId !== cardsRequest.current) return;
       setFlashcards(response.items);
       setFlashcardAvailableTags(response.tags);
       setFlashcardTotalCount(response.totalCount);
     } catch (requestError) {
+      if (requestId !== cardsRequest.current) return;
       setError(requestError instanceof Error ? requestError.message : "Unable to load flashcards.");
     } finally {
-      setIsLoadingCards(false);
+      if (requestId === cardsRequest.current) setIsLoadingCards(false);
     }
   }
 
@@ -364,25 +396,30 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
    * Loads one page of saved learning session summaries from the API.
    */
   async function loadDecks() {
+    const requestId = ++decksRequest.current;
     setError(null);
     setIsLoadingDecks(true);
 
     try {
       const response = await getFlashcardDecks({
-        archived: showArchivedDecks,
-        search: debouncedDeckSearch,
+        archived: !isStudyQueue && showArchivedDecks,
+        due: isStudyQueue && studyQueue === "due",
+        pinnedIds: isStudyQueue && studyQueue === "pinned" ? pinnedIds : undefined,
+        search: debouncedSearch,
         tag: deckFilters.tag,
-        sort: deckFilters.sort,
+        sort: isStudyQueue ? "priority" : deckFilters.sort,
         page: deckPage,
         pageSize: decksPageSize
       });
+      if (requestId !== decksRequest.current) return;
       setDecks(response.items);
       setDeckAvailableTags(response.tags);
       setDeckTotalCount(response.totalCount);
     } catch (requestError) {
+      if (requestId !== decksRequest.current) return;
       setError(requestError instanceof Error ? requestError.message : "Unable to load flashcard sessions.");
     } finally {
-      setIsLoadingDecks(false);
+      if (requestId === decksRequest.current) setIsLoadingDecks(false);
     }
   }
 
@@ -417,11 +454,11 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
 
   useEffect(() => {
     void loadFlashcards();
-  }, [showArchivedCards, debouncedCardSearch, filters.status, filters.difficulty, filters.tag, filters.sort, currentPage]);
+  }, [showArchivedCards, debouncedSearch, filters.status, filters.difficulty, filters.tag, filters.sort, currentPage]);
 
   useEffect(() => {
     void loadDecks();
-  }, [showArchivedDecks, debouncedDeckSearch, deckFilters.tag, deckFilters.sort, deckPage]);
+  }, [showArchivedDecks, debouncedSearch, deckFilters.tag, deckFilters.sort, deckPage, isStudyQueue, studyQueue, pinnedIds]);
 
   useEffect(() => {
     let active = true;
@@ -874,20 +911,68 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
   }
 
   /**
-   * Starts a study run from a saved deck.
-   *
-   * @param deckSummary - Deck summary to study.
-   */
-  async function startStudy(deckSummary: FlashcardDeckSummary) {
-    await startStudyByDeckId(deckSummary.id);
-  }
-
-  /**
    * Starts a study run from a saved deck identifier.
    *
    * @param deckId - Deck identifier to study.
    */
-  async function startStudyByDeckId(deckId: string) {
+  function saveCheckpoint(session: StudySession) {
+    const next: StudyCheckpoint = {
+      deckId: session.deck.id,
+      deckName: session.deck.name,
+      order: session.cards.map(card => card.id),
+      currentId: session.cards[session.index]?.id ?? null,
+      isShuffled: session.isShuffled,
+      reviews: session.reviews
+    };
+    storeCheckpoints([next, ...checkpoints.filter(item => item.deckId !== next.deckId)]);
+  }
+
+  function storeCheckpoints(next: StudyCheckpoint[]) {
+    writePreference(resumeKey, next);
+    setCheckpoints(next);
+  }
+
+  function discardCheckpoint(deckId: string) {
+    storeCheckpoints(checkpoints.filter(item => item.deckId !== deckId));
+  }
+
+  function showStudySession(session: StudySession) {
+    setStudySession(session);
+    saveCheckpoint(session);
+    setView("study");
+  }
+
+  function switchDashboard(mode: FlashcardsDashboardMode) {
+    setDashboardMode(mode);
+    setDeckPage(1);
+    setPreviewDeckId(null);
+  }
+
+  function togglePin(id: string) {
+    const next = pinnedIds.includes(id) ? pinnedIds.filter(item => item !== id) : [...pinnedIds, id];
+    setPinnedIds(next);
+    writePreference(pinsKey, next);
+  }
+
+  function toggleSavedTag(tag: string) {
+    const next = savedFilters.includes(tag)
+      ? savedFilters.filter(filter => filter !== tag)
+      : [...savedFilters, tag];
+    setSavedFilters(next);
+    writePreference(filtersKey, next);
+  }
+
+  function applySharedTag(tag: string) {
+    updateDeckFilters({ tag });
+    updateFilters({ tag });
+  }
+
+  function jumpToStudyCard(index: number) {
+    if (!studySession || isSaving) return;
+    showStudySession({ ...studySession, index, isFlipped: false });
+  }
+
+  async function startStudyByDeckId(deckId: string, resume = true) {
     setIsSaving(true);
     setError(null);
 
@@ -897,23 +982,27 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
         setError("Restore this learning session before studying.");
         return;
       }
-      const isShuffled = sessionShuffleModes[deck.id] ?? true;
-      const cards = selectStudyCards(deck.cards.filter(card => !card.isArchived), isShuffled);
+      const saved = resume ? checkpoints.find(item => item.deckId === deckId) : undefined;
+      const isShuffled = saved?.isShuffled ?? sessionShuffleModes[deck.id] ?? true;
+      const activeCards = deck.cards.filter(card => !card.isArchived);
+      const cardsById = new Map(activeCards.map(card => [card.id, card]));
+      const cards = saved
+        ? saved.order.flatMap(id => cardsById.get(id) ?? [])
+        : selectStudyCards(activeCards, isShuffled);
 
-      if (cards.length === 0) {
-        setError("This saved session has no flashcards.");
+      if (!cards.length) {
+        if (saved) discardCheckpoint(deckId);
+        setError("This saved session has no available flashcards.");
         return;
       }
 
-      setStudySession({
-        deck,
-        cards,
-        isShuffled,
-        index: 0,
-        isFlipped: false,
-        reviews: []
+      const reviews = saved?.reviews.filter(review => cardsById.has(review.flashcardId)) ?? [];
+      const currentIndex = cards.findIndex(card => card.id === saved?.currentId);
+      const firstPending = cards.findIndex(card => !reviews.some(review => review.flashcardId === card.id));
+      showStudySession({
+        deck, cards, isShuffled, reviews, isFlipped: false,
+        index: currentIndex >= 0 ? currentIndex : firstPending >= 0 ? firstPending : cards.length
       });
-      setView("study");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to start flashcard session.");
     } finally {
@@ -927,6 +1016,8 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
    * @param deckSummary - Source saved learning session summary.
    */
   async function startMissedStudy(deckSummary: FlashcardDeckSummary) {
+    if (checkpoints.some(item => item.deckId === deckSummary.id) &&
+      !window.confirm("Replace the paused run for this session with a missed-card review?")) return;
     setIsSaving(true);
     setError(null);
 
@@ -942,15 +1033,7 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
 
       setSessionShuffleModes((current) => ({ ...current, [deck.id]: isShuffled }));
       await loadDecks();
-      setStudySession({
-        deck,
-        cards,
-        isShuffled,
-        index: 0,
-        isFlipped: false,
-        reviews: []
-      });
-      setView("study");
+      showStudySession({ deck, cards, isShuffled, index: 0, isFlipped: false, reviews: [] });
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to start missed flashcards review.");
     } finally {
@@ -969,7 +1052,7 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
     const card = studySession.cards[studySession.index];
     if (!card) return;
     const nextReviews = [
-      ...studySession.reviews,
+      ...studySession.reviews.filter(review => review.flashcardId !== card.id),
       {
         flashcardId: card.id,
         knewAnswer,
@@ -977,17 +1060,23 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
       }
     ];
 
-    if (studySession.index + 1 < studySession.cards.length) {
-      setStudySession({
+    const reviewedIds = new Set(nextReviews.map(review => review.flashcardId));
+    const { cards, index } = studySession;
+    const nextCard = cards.slice(index + 1).concat(cards.slice(0, index))
+      .find(card => !reviewedIds.has(card.id));
+    if (nextCard) {
+      showStudySession({
         ...studySession,
-        index: studySession.index + 1,
+        index: cards.indexOf(nextCard),
         isFlipped: false,
         reviews: nextReviews
       });
       return;
     }
 
-    await finishStudy(studySession, nextReviews);
+    const finished = { ...studySession, index: cards.length, reviews: nextReviews };
+    showStudySession(finished);
+    await finishStudy(finished, nextReviews);
   }
 
   async function finishStudy(session: StudySession, reviews: StudySession["reviews"]) {
@@ -996,6 +1085,7 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
 
     try {
       if (reviews.length) await completeFlashcardSession({ deckId: session.deck.id, reviews });
+      discardCheckpoint(session.deck.id);
       returnToDashboard();
       await refreshStudyLists();
     } catch (requestError) {
@@ -1022,13 +1112,17 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
 
     setIsSaving(true);
     setError(null);
-    const nextSession = { ...studySession, cards: cards.filter(item => item.id !== card.id), isFlipped: false };
+    const remaining = cards.filter(item => item.id !== card.id);
+    const reviews = studySession.reviews.filter(review => review.flashcardId !== card.id || !permanently);
+    const nextIndex = index < remaining.length ? index : remaining.findIndex(item =>
+      !reviews.some(review => review.flashcardId === item.id));
+    const nextSession = { ...studySession, cards: remaining, reviews, index: nextIndex < 0 ? remaining.length : nextIndex, isFlipped: false };
 
     try {
       if (permanently) await deleteFlashcard(card.id);
       else await removeFlashcardFromDeck(deck.id, card.id);
-      setStudySession(nextSession);
-      if (index === nextSession.cards.length) {
+      showStudySession(nextSession);
+      if (nextSession.index === nextSession.cards.length) {
         await finishStudy(nextSession, nextSession.reviews);
       } else {
         await refreshStudyLists();
@@ -1207,6 +1301,7 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
         onBack={isSaving ? undefined : returnToDashboard}
         error={error}
         onEdit={editStudyCard}
+        onJump={jumpToStudyCard}
         onDelete={() => void removeCurrentStudyCard(true)}
         onRemove={() => void removeCurrentStudyCard(false)}
         onEvaluate={evaluateCurrentCard}
@@ -1221,7 +1316,7 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
         <div className="flashcards-hero-copy">
           <p className="eyebrow">Flashcards</p>
           <h2 id="flashcards-title">Cards</h2>
-          <p>Review cards, manage saved sessions, and keep the next repetition close to the surface.</p>
+
         </div>
         <div className="flashcards-hero-actions">
           <button className="secondary-button" type="button" onClick={openNewCard}>
@@ -1237,13 +1332,6 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
           <button className="secondary-button" type="button" onClick={openNewDeck}>
             <ActionIcon label="Create learning session" />Create learning session
           </button>
-        </div>
-        <div className="flashcards-metric-strip" aria-label="Flashcard metrics">
-          <FlashcardMetric label="Library" value={flashcardTotalCount} detail="cards" />
-          <FlashcardMetric label="Due now" value={visibleDueCount} detail="visible" />
-          <FlashcardMetric label="Saved sessions" value={deckTotalCount} detail="sets" />
-          <FlashcardMetric label="Known rate" value={visibleKnownRate} detail="visible" />
-          <FlashcardMetric label="Runs" value={visibleDeckRunCount} detail="visible sessions" />
         </div>
       </section>
 
@@ -1283,26 +1371,62 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
         />
       ) : null}
 
-      <div className="dashboard-mode-toggle" role="tablist" aria-label="Flashcards dashboard views">
-        <button
-          className={dashboardMode === "sessions" ? "active" : ""}
-          type="button"
-          role="tab"
-          aria-selected={dashboardMode === "sessions"}
-          onClick={() => setDashboardMode("sessions")}
-        >
-          Learning sessions
-        </button>
-        <button
-          className={dashboardMode === "cards" ? "active" : ""}
-          type="button"
-          role="tab"
-          aria-selected={dashboardMode === "cards"}
-          onClick={() => setDashboardMode("cards")}
-        >
-          Flashcards
-        </button>
+      <nav className="flashcard-workspace-nav" aria-label="Flashcard workspace">
+        <button type="button" className={isStudyQueue ? "primary-button" : "secondary-button"}
+          aria-pressed={isStudyQueue} onClick={() => switchDashboard("study")}>Study</button>
+        <button type="button" className={!isStudyQueue ? "primary-button" : "secondary-button"}
+          aria-pressed={!isStudyQueue} onClick={() => switchDashboard("sessions")}>Library</button>
+      </nav>
+
+      {checkpoint && <section className="flashcard-resume panel" aria-label="Paused study session">
+        <div>
+          <strong>{checkpoint.deckName}</strong>
+          <small>{checkpoint.reviews.length} of {checkpoint.order.length} reviewed</small>
+        </div>
+        <button className="primary-button" type="button" disabled={isSaving}
+          onClick={() => void startStudyByDeckId(checkpoint.deckId, true)}>Continue session</button>
+        <button className="secondary-button" type="button" disabled={isSaving}
+          onClick={() => discardCheckpoint(checkpoint.deckId)}>Discard saved run</button>
+      </section>}
+
+      <div className="flashcard-library-tools">
+        <label>
+          Search sessions and flashcards
+          <input type="search" value={search} placeholder="Title, tag, question or explanation"
+            onChange={event => {
+              setSearch(event.target.value);
+              setCurrentPage(1);
+              setDeckPage(1);
+              setPreviewDeckId(null);
+            }} />
+        </label>
+        {savedFilters.length > 0 && <div className="tag-filter-list" aria-label="Saved filters">
+          <button type="button" onClick={() => applySharedTag("")}>All topics</button>
+          {savedFilters.map(tag => <button key={tag} type="button"
+            aria-pressed={(dashboardMode === "cards" ? filters.tag : deckFilters.tag) === tag}
+            onClick={() => applySharedTag(tag)}>{tag}</button>)}
+        </div>}
       </div>
+
+      {isStudyQueue ? <div className="dashboard-mode-toggle" aria-label="Study queue">
+        <button type="button" className={studyQueue === "due" ? "active" : ""}
+          aria-pressed={studyQueue === "due"} onClick={() => { setStudyQueue("due"); setDeckPage(1); }}>
+          Due reviews
+        </button>
+        <button type="button" className={studyQueue === "pinned" ? "active" : ""}
+          aria-pressed={studyQueue === "pinned"} onClick={() => { setStudyQueue("pinned"); setDeckPage(1); }}>
+          Pinned sessions
+        </button>
+      </div> : <div className="dashboard-mode-toggle" role="tablist" aria-label="Library results">
+        <button className={dashboardMode === "sessions" ? "active" : ""} type="button" role="tab"
+          aria-selected={dashboardMode === "sessions"} onClick={() => switchDashboard("sessions")}>
+          Learning sessions{search.trim() && !isLoadingDecks ? ` (${deckTotalCount})` : ""}
+        </button>
+        <button className={dashboardMode === "cards" ? "active" : ""} type="button" role="tab"
+          aria-selected={dashboardMode === "cards"} onClick={() => switchDashboard("cards")}>
+          Flashcards{search.trim() && !isLoadingCards ? ` (${flashcardTotalCount})` : ""}
+        </button>
+      </div>}
 
       <div className="flashcards-dashboard-grid single-panel">
         {dashboardMode === "cards" ? (
@@ -1321,14 +1445,6 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
           </div>
 
           <div className="flashcard-filter-grid" aria-label="Flashcard filters">
-            <label>
-              Search cards
-              <input
-                value={filters.search}
-                onChange={(event) => updateFilters({ search: event.target.value })}
-                placeholder="question, explanation, tag..."
-              />
-            </label>
 
             <label>
               Status
@@ -1379,7 +1495,7 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
             availableTags={flashcardAvailableTags}
             selectedTag={filters.tag}
             emptyLabel="No card tags match this search yet."
-            onSelectTag={(tag) => updateFilters({ tag })}
+            onSelectTag={applySharedTag}
           />
 
           {isLoadingCards ? (
@@ -1447,20 +1563,12 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
             </div>
           </div>
 
-          <label className="checkbox-row">
+          {!isStudyQueue && <><label className="checkbox-row">
             <input type="checkbox" checked={showArchivedDecks}
               onChange={event => { setShowArchivedDecks(event.target.checked); setDeckPage(1); }} />
             Archived learning sessions
           </label>
           <div className="session-filter-panel">
-            <label>
-              Search sessions
-              <input
-                value={deckFilters.search}
-                onChange={(event) => updateDeckFilters({ search: event.target.value })}
-                placeholder="session name, description, card, tag..."
-              />
-            </label>
 
             <label>
               Sort
@@ -1475,88 +1583,69 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
                 <option value="name">Name</option>
               </select>
             </label>
-          </div>
+          </div></>}
 
           <TagFilterPanel
             availableTags={deckAvailableTags}
             selectedTag={deckFilters.tag}
             emptyLabel="No learning session tags match this search yet."
-            onSelectTag={(tag) => updateDeckFilters({ tag })}
+            onSelectTag={applySharedTag}
           />
+
+          {deckFilters.tag && <button className="secondary-button" type="button"
+            onClick={() => toggleSavedTag(deckFilters.tag)}>
+            {savedFilters.includes(deckFilters.tag) ? "Remove saved filter" : "Save topic filter"}
+          </button>}
 
           {isLoadingDecks ? (
             <p className="empty-state">Loading learning sessions...</p>
           ) : decks.length ? (
             <>
-              <ul className="flashcard-session-list">
-                {decks.map((deck, index) => (
-                  <li
-                    className="flashcard-session-card"
-                    style={{ animationDelay: `${Math.min(index * 36, 220)}ms` }}
-                    key={deck.id}
-                  >
-                    <div className="flashcard-session-card-header">
-                      <div>
+              <div className={previewDeck ? "flashcard-library-layout has-preview" : "flashcard-library-layout"}>
+                <ul className="flashcard-session-list compact-session-list">
+                  {decks.map(deck => {
+                    const canContinue = checkpoints.some(item => item.deckId === deck.id);
+                    return (
+                    <li className="flashcard-session-card compact-session-row" key={deck.id}>
+                      <button className="flashcard-session-name" type="button"
+                        aria-expanded={previewDeckId === deck.id}
+                        onClick={() => setPreviewDeckId(previewDeckId === deck.id ? null : deck.id)}>
                         <strong>{deck.name}</strong>
-                        {deck.description ? <small>{deck.description}</small> : null}
-                      </div>
-                      <span className="flashcard-count-badge">{deck.cardCount} cards</span>
-                    </div>
-
-                    <div className="tag-row compact">
-                      {deck.tags.length ? deck.tags.slice(0, 8).map((tag) => <span key={tag}>#{tag}</span>) : <span>No tags</span>}
-                    </div>
-
-                    <div className="session-metrics" aria-label={`${deck.name} session metrics`}>
-                      <span>{deck.totalRuns} runs</span>
-                      <span>{deck.knownReviews}/{deck.totalReviews} known</span>
-                      <span>{calculateDeckKnownRate(deck)}</span>
-                    </div>
-
-                    <div className="date-metrics">
-                      <span className={`date-chip strong-date ${getPracticeAgeClass(deck.lastPracticedAt)}`}>
-                        Last practiced {deck.lastPracticedAt ? formatDate(deck.lastPracticedAt) : "never"}
-                      </span>
-                      <span className="date-chip">
-                        Next review {deck.nextReviewAt ? formatDate(deck.nextReviewAt) : "not scheduled"}
-                      </span>
-                    </div>
-
-                    <div className="flashcard-session-actions">
-                      <label className="checkbox-row session-shuffle-toggle">
-                        <input
-                          checked={sessionShuffleModes[deck.id] ?? true}
-                          type="checkbox"
-                          onChange={(event) =>
-                            setSessionShuffleModes({ ...sessionShuffleModes, [deck.id]: event.target.checked })
-                          }
-                        />
-                        <span>Shuffle</span>
-                      </label>
-                      <div className="editor-actions compact-actions">
-                        <button className="secondary-button" type="button" disabled={isSaving || deck.isArchived || !deck.cardCount} onClick={() => void startStudy(deck)}>
-                          <ActionIcon label="Start" />Start
-                        </button>
-                        <button
-                          className="secondary-button"
-                          type="button"
-                          disabled={isSaving || deck.isArchived || !deck.cardCount || !hasMissedDeckReviews(deck)}
-                          onClick={() => void startMissedStudy(deck)}
-                        >
-                          <ActionIcon label="Review missed" />Review missed
-                        </button>
-                        <button className="secondary-button" type="button" disabled={isSaving} onClick={() => void openEditDeck(deck)}>
-                          <ActionIcon label="Edit" />Edit
-                        </button>
-                        <button className="secondary-button" type="button" disabled={isSaving}
-                          onClick={() => void toggleArchive(deck, "deck")}>
-                          {deck.isArchived ? "Restore session" : "Archive session"}
-                        </button>
-                      </div>
-                    </div>
-                  </li>
-                ))}
-              </ul>
+                        <small>{deck.cardCount} cards · {deck.nextReviewAt ? `Review ${formatDate(deck.nextReviewAt)}` : "Unscheduled"}
+                          {pinnedIds.includes(deck.id) && " · Pinned"}</small>
+                      </button>
+                      <button className="secondary-button" type="button" disabled={isSaving || deck.isArchived || !deck.cardCount}
+                        onClick={() => void startStudyByDeckId(deck.id, canContinue)}>
+                        {canContinue ? "Continue" : "Start"}
+                      </button>
+                      <details className="session-row-menu">
+                        <summary aria-label={`Actions for ${deck.name}`}>···</summary>
+                        <div>
+                          <label className="checkbox-row">
+                            <input checked={sessionShuffleModes[deck.id] ?? true} type="checkbox"
+                              onChange={event => setSessionShuffleModes(current => ({ ...current, [deck.id]: event.target.checked }))} />
+                            <span>Shuffle</span>
+                          </label>
+                          {!deck.isArchived && <button className="secondary-button" type="button"
+                            onClick={() => togglePin(deck.id)}>{pinnedIds.includes(deck.id) ? "Unpin" : "Pin session"}</button>}
+                          <button className="secondary-button" type="button"
+                            disabled={isSaving || deck.isArchived || !deck.cardCount || !hasMissedDeckReviews(deck)}
+                            onClick={() => void startMissedStudy(deck)}>Review missed</button>
+                          <button className="secondary-button" type="button" disabled={isSaving}
+                            onClick={() => void openEditDeck(deck)}>Edit</button>
+                          <button className="secondary-button" type="button" disabled={isSaving}
+                            onClick={() => void toggleArchive(deck, "deck")}>
+                            {deck.isArchived ? "Restore session" : "Archive session"}
+                          </button>
+                        </div>
+                      </details>
+                      {previewDeckId === deck.id && <div className="session-preview-inline"><SessionPreview deck={deck} /></div>}
+                    </li>
+                    );
+                  })}
+                </ul>
+                {previewDeck && <div className="session-preview-desktop"><SessionPreview deck={previewDeck} /></div>}
+              </div>
               <PaginationBar
                 currentPage={deckPage}
                 label="Learning sessions pagination"
@@ -1566,6 +1655,8 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
                 onPageChange={setDeckPage}
               />
             </>
+          ) : isStudyQueue ? (
+            <p className="empty-state">{studyQueue === "due" ? "No sessions due for these filters." : "Pin sessions from your library to see them here."}</p>
           ) : flashcardTotalCount ? (
             <p className="empty-state">No saved learning sessions match the current search.</p>
           ) : (
@@ -1662,32 +1753,14 @@ function PageHeading(props: PageHeadingProps) {
   );
 }
 
-/**
- * Props accepted by a Flashcard dashboard metric.
- */
-interface FlashcardMetricProps {
-  /** Metric label. */
-  label: string;
-  /** Primary metric value. */
-  value: number | string;
-  /** Supporting metric detail. */
-  detail: string;
-}
-
-/**
- * Renders one compact Flashcard dashboard metric.
- *
- * @param props - Component props.
- * @returns A Flashcard metric.
- */
-function FlashcardMetric(props: FlashcardMetricProps) {
-  return (
-    <article className="flashcards-metric">
-      <span>{props.label}</span>
-      <strong>{props.value}</strong>
-      <small>{props.detail}</small>
-    </article>
-  );
+function SessionPreview({ deck }: { deck: FlashcardDeckSummary }) {
+  return <section className="panel session-preview" aria-label={`Preview of ${deck.name}`}>
+    <h4>{deck.name}</h4>
+    {deck.description && <p>{deck.description}</p>}
+    <div className="tag-row compact">{deck.tags.map(tag => <span key={tag}>#{tag}</span>)}</div>
+    <p>{deck.totalRuns} runs · {deck.knownReviews}/{deck.totalReviews} known</p>
+    <small>Last practiced {deck.lastPracticedAt ? formatDate(deck.lastPracticedAt) : "never"}</small>
+  </section>;
 }
 
 /**
@@ -2273,6 +2346,7 @@ function SessionJsonImport({ onAdd, remaining }: {
 interface StudySessionPageProps {
   error: string | null;
   onEdit: (card: Flashcard) => void;
+  onJump: (index: number) => void;
   onDelete: () => void;
   onRemove: () => void;
   /** Active study session. */
@@ -2294,8 +2368,9 @@ interface StudySessionPageProps {
  * @returns The study session page.
  */
 function StudySessionPage(props: StudySessionPageProps) {
+  const [queueOpen, setQueueOpen] = useState(false);
   const card = props.session.cards[props.session.index];
-  const progress = ((props.session.index + 1) / props.session.cards.length) * 100;
+  const progress = (props.session.reviews.length / props.session.cards.length) * 100;
   const knownCount = props.session.reviews.filter((review) => review.knewAnswer).length;
 
   return (
@@ -2308,6 +2383,27 @@ function StudySessionPage(props: StudySessionPageProps) {
       </div>
 
       {props.error && <p className="error-banner" role="alert">{props.error}</p>}
+      <div className="flashcard-study-layout">
+      <aside className="panel study-question-sidebar" aria-label="Session questions">
+        <h3>Questions</h3>
+        <button className="secondary-button study-question-toggle" type="button" aria-controls="study-question-list"
+          aria-expanded={queueOpen} onClick={() => setQueueOpen(open => !open)}>
+          Questions · {props.session.index + 1}/{props.session.cards.length}
+        </button>
+        <ol id="study-question-list" className={queueOpen ? "study-question-list is-open" : "study-question-list"}>
+          {props.session.cards.map((item, index) => {
+            const review = props.session.reviews.find(result => result.flashcardId === item.id);
+            return <li key={item.id}>
+              <button type="button" aria-current={index === props.session.index ? "step" : undefined}
+                disabled={props.isSaving}
+                onClick={() => { props.onJump(index); setQueueOpen(false); }}>
+                <span>{index + 1}. {item.title}</span>
+                {review && <small>{review.knewAnswer ? "Known" : "Missed"}</small>}
+              </button>
+            </li>;
+          })}
+        </ol>
+      </aside>
       <section className="panel flashcard-study-panel">
         <div className="flashcard-study-meta">
           <div>
@@ -2370,6 +2466,7 @@ function StudySessionPage(props: StudySessionPageProps) {
           </button>
         </div>
       </section>
+      </div>
     </section>
   );
 }
@@ -2851,15 +2948,6 @@ function calculateKnownRate(flashcards: Flashcard[]) {
   return `${Math.round((knownReviews / totalReviews) * 100)}%`;
 }
 
-/**
- * Calculates a formatted known-answer rate for one saved learning session.
- *
- * @param deck - Saved learning session summary.
- * @returns A percentage string.
- */
-function calculateDeckKnownRate(deck: FlashcardDeckSummary) {
-  return deck.totalReviews === 0 ? "0%" : `${Math.round((deck.knownReviews / deck.totalReviews) * 100)}%`;
-}
 
 /**
  * Returns whether a saved learning session has at least one missed review.

@@ -1433,6 +1433,66 @@ describe("App", () => {
     }
   });
 
+  it("jumps between questions and resumes in the saved order after remounting", async () => {
+    const deck = { ...flashcardDecks[0], cards: flashcards.slice(0, 3) };
+    vi.mocked(getFlashcardDeck).mockResolvedValue(deck);
+    function openFlashcards() {
+      fireEvent.click(screen.getByRole("button", { name: "Flashcards" }));
+    }
+    const first = render(<App />);
+    openFlashcards();
+    fireEvent.click(await screen.findByLabelText("Actions for Interview flashcards"));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Shuffle" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Questions · 1\/3/ }));
+    fireEvent.click(screen.getByRole("button", { name: `3. ${deck.cards[2].title}` }));
+    fireEvent.click(screen.getByRole("button", { name: "Show answer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Knew it" }));
+    expect(screen.getByText("1 known")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Questions · 1\/3/ }));
+    fireEvent.click(screen.getByRole("button", { name: `2. ${deck.cards[1].title}` }));
+    first.unmount();
+
+    render(<App />);
+    openFlashcards();
+    fireEvent.click(await screen.findByRole("button", { name: "Continue session" }));
+    expect(await screen.findByText(/Card 2\/3/)).toBeInTheDocument();
+    expect(screen.getByText("1 known")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show answer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Knew it" }));
+    expect(screen.getByText(/Card 1\/3/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show answer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Knew it" }));
+    await screen.findByRole("heading", { name: "Cards" });
+    expect(screen.queryByRole("button", { name: "Continue session" })).not.toBeInTheDocument();
+    expect(completeFlashcardSession).toHaveBeenLastCalledWith({
+      deckId: deck.id,
+      reviews: [deck.cards[2], deck.cards[1], deck.cards[0]].map(card => ({
+        flashcardId: card.id, knewAnswer: true, confidence: 4
+      }))
+    });
+  });
+
+  it("shares library search and loads the pinned and due queues independently", async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Flashcards" }));
+    fireEvent.click(await screen.findByLabelText("Actions for Interview flashcards"));
+    fireEvent.click(screen.getByRole("button", { name: "Pin session" }));
+    fireEvent.click(screen.getByRole("button", { name: "Study" }));
+    await waitFor(() => expect(getFlashcardDecks).toHaveBeenLastCalledWith(expect.objectContaining({ due: true })));
+    fireEvent.click(screen.getByRole("button", { name: "Pinned sessions" }));
+    await waitFor(() => expect(getFlashcardDecks).toHaveBeenLastCalledWith(expect.objectContaining({ pinnedIds: ["deck-1"] })));
+    fireEvent.click(screen.getByRole("button", { name: "Library" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search sessions and flashcards" }), {
+      target: { value: "partition" }
+    });
+    await waitFor(() => {
+      expect(getFlashcardDecks).toHaveBeenLastCalledWith(expect.objectContaining({ search: "partition" }));
+      expect(getFlashcards).toHaveBeenLastCalledWith(expect.objectContaining({ search: "partition" }));
+    });
+    expect(await screen.findByRole("tab", { name: "Flashcards (1)" })).toBeInTheDocument();
+  });
+
   it("edits a card in place and preserves the earlier study result", async () => {
     vi.mocked(getFlashcardDeck).mockResolvedValueOnce({ ...flashcardDecks[0], cards: flashcards.slice(0, 2) });
     vi.mocked(updateFlashcard).mockResolvedValueOnce({ ...flashcards[1], explanation: "Revised explanation" });

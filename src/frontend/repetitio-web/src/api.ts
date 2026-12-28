@@ -469,6 +469,8 @@ export async function deleteFlashcard(id: string): Promise<void> {
  */
 export function getFlashcardDecks(filters: {
   archived?: boolean;
+  due?: boolean;
+  pinnedIds?: string[];
   search?: string;
   tag?: string;
   sort?: "priority" | "last-practiced-oldest" | "last-practiced-newest" | "created-newest" | "name";
@@ -477,6 +479,8 @@ export function getFlashcardDecks(filters: {
 } = {}): Promise<PagedFlashcardDeckResponse> {
   const query = new URLSearchParams();
   if (filters.archived) query.set("archived", "true");
+  if (filters.due) query.set("due", "true");
+  if (filters.pinnedIds) query.set("pinnedIds", filters.pinnedIds.join(","));
 
   if (filters.search?.trim()) {
     query.set("search", filters.search.trim());
