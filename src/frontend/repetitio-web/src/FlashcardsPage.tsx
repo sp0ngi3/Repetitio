@@ -300,6 +300,7 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
   const [showDeckSelection, setShowDeckSelection] = useState(false);
   const [newDeckCards, setNewDeckCards] = useState<{ id: number; card: CreateFlashcardRequest }[]>([]);
   const nextDraftId = useRef(0);
+  const [isEditingStudyCard, setIsEditingStudyCard] = useState(false);
   const [studySession, setStudySession] = useState<StudySession | null>(null);
   const [sessionShuffleModes, setSessionShuffleModes] = useState<Record<string, boolean>>({});
   const [currentPage, setCurrentPage] = useState(1);
@@ -558,6 +559,7 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
    * Returns to the dashboard.
    */
   function returnToDashboard() {
+    setIsEditingStudyCard(false);
     setView("dashboard");
     setStudySession(null);
     setSelectedCard(null);
@@ -962,11 +964,10 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
    * @param knewAnswer - Whether the answer was known.
    */
   async function evaluateCurrentCard(knewAnswer: boolean) {
-    if (!studySession) {
-      return;
-    }
+    if (!studySession || isSaving) return;
 
     const card = studySession.cards[studySession.index];
+    if (!card) return;
     const nextReviews = [
       ...studySession.reviews,
       {
@@ -989,18 +990,14 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
     await finishStudy(studySession, nextReviews);
   }
 
-  async function finishStudy(session: StudySession, reviews: StudySession["reviews"], removeId?: string) {
+  async function finishStudy(session: StudySession, reviews: StudySession["reviews"]) {
     setIsSaving(true);
     setError(null);
 
     try {
-      if (removeId) await removeFlashcardFromDeck(session.deck.id, removeId);
       if (reviews.length) await completeFlashcardSession({ deckId: session.deck.id, reviews });
-      await loadFlashcards();
-      await loadDecks();
-      await props.onChanged();
-      setStudySession(null);
-      setView("dashboard");
+      returnToDashboard();
+      await refreshStudyLists();
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to save flashcard reviews.");
     } finally {
@@ -1008,25 +1005,69 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
     }
   }
 
-  async function removeCurrentStudyCard() {
-    if (!studySession || isSaving) return;
-    const { cards, index, deck, reviews } = studySession;
-    const card = cards[index];
-    if (!window.confirm(`Remove “${card.title}” from this session? The flashcard stays in your library.`)) return;
+  async function refreshStudyLists() {
+    await Promise.all([loadDecks(), loadFlashcards(), props.onChanged()]);
+  }
 
-    if (index === cards.length - 1) {
-      await finishStudy(studySession, reviews, card.id);
-      return;
-    }
+  async function removeCurrentStudyCard(permanently: boolean) {
+    if (!studySession || isSaving) return;
+    const { cards, index, deck } = studySession;
+    const card = cards[index];
+    if (!card) return;
+
+    const confirmed = permanently
+      ? confirmDelete(`flashcard "${card.title}"`, "This permanently deletes the card and its review history and removes it from every learning session.")
+      : window.confirm(`Remove "${card.title}" from this session? The flashcard stays in your library.`);
+    if (!confirmed) return;
 
     setIsSaving(true);
     setError(null);
+    const nextSession = { ...studySession, cards: cards.filter(item => item.id !== card.id), isFlipped: false };
+
     try {
-      await removeFlashcardFromDeck(deck.id, card.id);
-      setStudySession({ ...studySession, cards: cards.filter(item => item.id !== card.id), isFlipped: false });
-      await Promise.all([loadDecks(), loadFlashcards(), props.onChanged()]);
+      if (permanently) await deleteFlashcard(card.id);
+      else await removeFlashcardFromDeck(deck.id, card.id);
+      setStudySession(nextSession);
+      if (index === nextSession.cards.length) {
+        await finishStudy(nextSession, nextSession.reviews);
+      } else {
+        await refreshStudyLists();
+      }
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to remove the flashcard.");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  function editStudyCard(card: Flashcard) {
+    setCardForm(createFlashcardForm(card));
+    setError(null);
+    setIsEditingStudyCard(true);
+  }
+
+  function closeStudyEditor() {
+    setError(null);
+    setIsEditingStudyCard(false);
+  }
+
+  async function saveStudyCard(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!studySession || isSaving) return;
+    const card = studySession.cards[studySession.index];
+    setIsSaving(true);
+    setError(null);
+
+    try {
+      const updatedCard = await updateFlashcard(card.id, toUpdateFlashcardRequest(cardForm, card));
+      setStudySession({
+        ...studySession,
+        cards: studySession.cards.map(item => item.id === card.id ? updatedCard : item)
+      });
+      closeStudyEditor();
+      await refreshStudyLists();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Unable to save flashcard.");
     } finally {
       setIsSaving(false);
     }
@@ -1136,13 +1177,38 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
   }
 
   if (view === "study" && studySession) {
+    const currentCard = studySession.cards[studySession.index];
+    if (!currentCard) {
+      return (
+        <section className="tracker-page">
+          <PageHeading title={studySession.deck.name} />
+          {error && <p className="error-banner" role="alert">{error}</p>}
+          <button className="primary-button" type="button" disabled={isSaving}
+            onClick={() => void finishStudy(studySession, studySession.reviews)}>
+            {isSaving ? "Finishing session..." : "Finish session"}
+          </button>
+        </section>
+      );
+    }
+    if (isEditingStudyCard) {
+      return (
+        <section className="tracker-page">
+          <PageHeading title="Edit flashcard" onBack={isSaving ? undefined : closeStudyEditor} />
+          {error && <p className="error-banner" role="alert">{error}</p>}
+          <FlashcardFormPanel form={cardForm} selectedCard={currentCard} isSaving={isSaving}
+            onChange={updateCardForm} onSubmit={saveStudyCard} submitLabel="Save and continue" />
+        </section>
+      );
+    }
     return (
       <StudySessionPage
         isSaving={isSaving}
         session={studySession}
-        onBack={returnToDashboard}
+        onBack={isSaving ? undefined : returnToDashboard}
         error={error}
-        onRemove={removeCurrentStudyCard}
+        onEdit={editStudyCard}
+        onDelete={() => void removeCurrentStudyCard(true)}
+        onRemove={() => void removeCurrentStudyCard(false)}
         onEvaluate={evaluateCurrentCard}
         onFlip={() => setStudySession({ ...studySession, isFlipped: !studySession.isFlipped })}
       />
@@ -1519,7 +1585,7 @@ interface PageHeadingProps {
   /** Heading text. */
   title: string;
   /** Returns to the dashboard. */
-  onBack: () => void;
+  onBack?: () => void;
 }
 
 /**
@@ -1589,9 +1655,9 @@ function PageHeading(props: PageHeadingProps) {
         <p className="eyebrow">Flashcards</p>
         <h2>{props.title}</h2>
       </div>
-      <button className="secondary-button" type="button" onClick={props.onBack}>
+      {props.onBack && <button className="secondary-button" type="button" onClick={props.onBack}>
         <ActionIcon label="Back" />Back
-      </button>
+      </button>}
     </div>
   );
 }
@@ -1827,7 +1893,7 @@ interface FlashcardFormPanelProps {
   /** Updates one form field. */
   onChange: <K extends keyof FlashcardForm>(key: K, value: FlashcardForm[K]) => void;
   /** Deletes the selected flashcard. */
-  onDelete: () => void;
+  onDelete?: () => void;
   /** Saves the form. */
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }
@@ -1918,7 +1984,7 @@ function FlashcardFormPanel(props: FlashcardFormPanelProps) {
         <button className="primary-button" type="submit" disabled={props.isSaving}>
           {props.isSaving ? "Saving..." : props.submitLabel ?? "Save flashcard"}
         </button>
-        {props.selectedCard ? (
+        {props.selectedCard && props.onDelete ? (
           <button className="danger-button" type="button" onClick={props.onDelete} disabled={props.isSaving}>
             <ActionIcon label="Delete" />Delete
           </button>
@@ -2206,13 +2272,15 @@ function SessionJsonImport({ onAdd, remaining }: {
  */
 interface StudySessionPageProps {
   error: string | null;
+  onEdit: (card: Flashcard) => void;
+  onDelete: () => void;
   onRemove: () => void;
   /** Active study session. */
   session: StudySession;
   /** Whether review results are being saved. */
   isSaving: boolean;
   /** Returns to the dashboard. */
-  onBack: () => void;
+  onBack?: () => void;
   /** Flips the current flashcard. */
   onFlip: () => void;
   /** Evaluates the current card. */
@@ -2293,6 +2361,12 @@ function StudySessionPage(props: StudySessionPageProps) {
           </button></>}
           <button className="secondary-button" type="button" disabled={props.isSaving} onClick={props.onRemove}>
             Remove from session
+          </button>
+          <button className="secondary-button" type="button" disabled={props.isSaving} onClick={() => props.onEdit(card)}>
+            Edit flashcard
+          </button>
+          <button className="danger-button" type="button" disabled={props.isSaving} onClick={props.onDelete}>
+            Delete permanently
           </button>
         </div>
       </section>

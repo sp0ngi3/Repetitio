@@ -1433,6 +1433,59 @@ describe("App", () => {
     }
   });
 
+  it("edits a card in place and preserves the earlier study result", async () => {
+    vi.mocked(getFlashcardDeck).mockResolvedValueOnce({ ...flashcardDecks[0], cards: flashcards.slice(0, 2) });
+    vi.mocked(updateFlashcard).mockResolvedValueOnce({ ...flashcards[1], explanation: "Revised explanation" });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Flashcards" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Shuffle" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show answer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Knew it" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit flashcard" }));
+    fireEvent.change(screen.getByLabelText("Explanation"), { target: { value: "Revised explanation" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
+    expect(await screen.findByText(/Card 2\/2/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show answer" }));
+    expect(screen.getByText("Revised explanation")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Knew it" }));
+    expect(completeFlashcardSession).toHaveBeenCalledWith({
+      deckId: "deck-1",
+      reviews: [
+        { flashcardId: "flashcard-1", knewAnswer: true, confidence: 4 },
+        { flashcardId: "flashcard-2", knewAnswer: true, confidence: 4 }
+      ]
+    });
+  });
+
+  it("retries saving the run without deleting the last card a second time", async () => {
+    vi.mocked(getFlashcardDeck).mockResolvedValueOnce({ ...flashcardDecks[0], cards: flashcards.slice(0, 2) });
+    vi.mocked(completeFlashcardSession).mockRejectedValueOnce(new Error("Cannot save right now"));
+    const confirmation = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    try {
+      render(<App />);
+      fireEvent.click(screen.getByRole("button", { name: "Flashcards" }));
+      fireEvent.click(await screen.findByRole("checkbox", { name: "Shuffle" }));
+      fireEvent.click(screen.getByRole("button", { name: "Start" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Show answer" }));
+      fireEvent.click(screen.getByRole("button", { name: "Knew it" }));
+      fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
+      expect(deleteFlashcard).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Cannot save right now");
+      expect(screen.queryByRole("button", { name: "Delete permanently" })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Finish session" }));
+      await screen.findByRole("heading", { name: "Cards" });
+      expect(deleteFlashcard).toHaveBeenCalledExactlyOnceWith("flashcard-2");
+      expect(completeFlashcardSession).toHaveBeenLastCalledWith({
+        deckId: "deck-1",
+        reviews: [{ flashcardId: "flashcard-1", knewAnswer: true, confidence: 4 }]
+      });
+    } finally {
+      confirmation.mockRestore();
+    }
+  });
+
   /**
    * Verifies that saved Flashcard learning sessions can run in their saved order.
    */
