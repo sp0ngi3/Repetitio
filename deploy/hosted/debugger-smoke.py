@@ -11,7 +11,7 @@ import time
 
 class UnixHttp(http.client.HTTPConnection):
     def __init__(self, path):
-        super().__init__("localhost", timeout=40)
+        super().__init__("localhost", timeout=55)
         self.path = path
 
     def connect(self):

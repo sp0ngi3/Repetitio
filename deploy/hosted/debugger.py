@@ -16,6 +16,7 @@ from pathlib import Path
 
 MAX_MESSAGE = 256 * 1024
 MAX_OUTPUT = 16 * 1024
+BUILD_TIMEOUT_SECONDS = 40
 SESSION_SECONDS = 300
 JOB_UID = 1654
 JOB_USER = {"user": JOB_UID, "group": JOB_UID, "extra_groups": [], "umask": 0o022}
@@ -60,8 +61,9 @@ class DebugSession:
         os.chown(directory, JOB_UID, JOB_UID)
         with tempfile.TemporaryFile(dir="/tmp") as log:
             build = subprocess.run(
-                ["dotnet", "build", "--nologo", "--verbosity", "quiet", "--disable-build-servers"],
-                cwd=directory, stdout=log, stderr=subprocess.STDOUT, timeout=25, **JOB_USER,
+                ["dotnet", "build", "--nologo", "--verbosity", "quiet", "--disable-build-servers",
+                 "-p:RestoreSources=/opt", "-p:NuGetAudit=false"],
+                cwd=directory, stdout=log, stderr=subprocess.STDOUT, timeout=BUILD_TIMEOUT_SECONDS, **JOB_USER,
             )
             if build.returncode:
                 log.seek(0)
