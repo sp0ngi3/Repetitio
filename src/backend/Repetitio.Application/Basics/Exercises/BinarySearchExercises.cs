@@ -138,7 +138,24 @@ Compare target with the current node value. Go right when target is larger, go l
         "public static bool SearchNode(TreeNode? root, int target)",
         ["binary-search-tree", "binary-tree", "search", "recursion"],
         BinarySearchTreeSearchStarter(),
-        BinarySearchTreeSearchReference());
+        BinarySearchTreeSearchReference()) with
+    {
+        IterativeSolution = TreeNodeSource + "\n\n" + """
+public static class Solution
+{
+    public static bool SearchNode(TreeNode? root, int target)
+    {
+        while (root is not null)
+        {
+            if (target == root.Value) return true;
+            root = target < root.Value ? root.Left : root.Right;
+        }
+
+        return false;
+    }
+}
+"""
+    };
 
     /// <summary>
     /// Gets the binary search tree insertion exercise.
@@ -184,7 +201,35 @@ Walk down the tree using the BST comparison. When you find a null child position
         "public static TreeNode Insert(TreeNode? root, int val)",
         ["binary-search-tree", "binary-tree", "insertion", "recursion"],
         BinarySearchTreeInsertStarter(),
-        BinarySearchTreeInsertReference());
+        BinarySearchTreeInsertReference()) with
+    {
+        IterativeSolution = TreeNodeSource + "\n\n" + """
+public static class Solution
+{
+    public static TreeNode Insert(TreeNode? root, int val)
+    {
+        if (root is null) return new TreeNode(val);
+
+        var current = root;
+        while (current.Value != val)
+        {
+            var goLeft = val < current.Value;
+            var child = goLeft ? current.Left : current.Right;
+            if (child is null)
+            {
+                if (goLeft) current.Left = new TreeNode(val);
+                else current.Right = new TreeNode(val);
+                break;
+            }
+
+            current = child;
+        }
+
+        return root;
+    }
+}
+"""
+    };
 
     /// <summary>
     /// Gets the binary search tree minimum node exercise.
@@ -274,7 +319,48 @@ Search for val using normal BST comparisons. Once found, return the non-null chi
         "public static TreeNode? Remove(TreeNode? root, int val)",
         ["binary-search-tree", "binary-tree", "deletion", "recursion"],
         BinarySearchTreeRemoveStarter(),
-        BinarySearchTreeRemoveReference());
+        BinarySearchTreeRemoveReference()) with
+    {
+        IterativeSolution = TreeNodeSource + "\n\n" + """
+public static class Solution
+{
+    public static TreeNode? Remove(TreeNode? root, int val)
+    {
+        TreeNode? parent = null;
+        var current = root;
+        while (current is not null && current.Value != val)
+        {
+            parent = current;
+            current = val < current.Value ? current.Left : current.Right;
+        }
+
+        if (current is null) return root;
+
+        // Copy the in-order successor, then unlink it. It has no left child.
+        if (current.Left is not null && current.Right is not null)
+        {
+            var successorParent = current;
+            var successor = current.Right;
+            while (successor.Left is not null)
+            {
+                successorParent = successor;
+                successor = successor.Left;
+            }
+
+            current.Value = successor.Value;
+            parent = successorParent;
+            current = successor;
+        }
+
+        var replacement = current.Left ?? current.Right;
+        if (parent is null) return replacement;
+        if (ReferenceEquals(parent.Left, current)) parent.Left = replacement;
+        else parent.Right = replacement;
+        return root;
+    }
+}
+"""
+    };
 
     /// <summary>
     /// Creates an integer-returning starter.

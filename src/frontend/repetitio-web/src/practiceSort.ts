@@ -80,3 +80,20 @@ function getTimestamp(value: string | null | undefined) {
   const timestamp = new Date(value).getTime();
   return Number.isFinite(timestamp) ? timestamp : null;
 }
+
+/** Sorts scheduled reviews by urgency or by the next upcoming date. */
+export function sortByReviewDate<T extends { nextReviewAt?: string | null }>(
+  items: T[], mode: "due-now" | "next-review", now = Date.now()
+): T[] {
+  return items
+    .map(item => ({ item, time: getTimestamp(item.nextReviewAt) }))
+    .sort((left, right) => {
+      if (left.time === null) return right.time === null ? 0 : 1;
+      if (right.time === null) return -1;
+      const leftDue = left.time <= now;
+      const rightDue = right.time <= now;
+      if (mode === "next-review" && leftDue !== rightDue) return leftDue ? 1 : -1;
+      return left.time - right.time;
+    })
+    .map(({ item }) => item);
+}

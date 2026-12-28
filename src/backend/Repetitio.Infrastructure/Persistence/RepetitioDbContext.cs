@@ -286,6 +286,7 @@ public sealed class RepetitioDbContext : DbContext
 
         modelBuilder.Entity<Flashcard>(entity =>
         {
+            entity.Property(flashcard => flashcard.IsArchived).HasDefaultValue(false);
             entity.HasKey(flashcard => flashcard.LearningItemId);
             entity.Property(flashcard => flashcard.Question).HasMaxLength(8000).IsRequired();
             entity.Property(flashcard => flashcard.Explanation).HasMaxLength(12000).IsRequired();
@@ -300,6 +301,7 @@ public sealed class RepetitioDbContext : DbContext
 
         modelBuilder.Entity<FlashcardDeck>(entity =>
         {
+            entity.Property(deck => deck.IsArchived).HasDefaultValue(false);
             entity.HasKey(deck => deck.Id);
             entity.Property(deck => deck.Name).HasMaxLength(200).IsRequired();
             entity.Property(deck => deck.Description).HasMaxLength(4000);

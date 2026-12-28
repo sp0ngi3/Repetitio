@@ -182,6 +182,7 @@ export interface BasicExercise {
   functionSignature: string;
   /** Reference solution that can be peeked by the user. */
   referenceSolution: string;
+  iterativeSolution?: string | null;
   /** Assigned tag names. */
   tags: string[];
   /** Current progress state. */
@@ -841,6 +842,7 @@ export interface UpdateFlashcardRequest extends CreateFlashcardRequest {
  * Represents a flashcard returned by the API.
  */
 export interface Flashcard {
+  isArchived?: boolean;
   /** Related learning item identifier. */
   id: string;
   /** Flashcard title. */
@@ -904,6 +906,7 @@ export interface SaveFlashcardDeckRequest {
  * Represents a saved flashcard deck returned by the API.
  */
 export interface FlashcardDeck {
+  isArchived?: boolean;
   /** Deck identifier. */
   id: string;
   /** Deck name. */
@@ -936,6 +939,7 @@ export interface FlashcardDeck {
  * Represents a saved flashcard learning session summary returned by list endpoints.
  */
 export interface FlashcardDeckSummary {
+  isArchived?: boolean;
   /** Deck identifier. */
   id: string;
   /** Deck name. */

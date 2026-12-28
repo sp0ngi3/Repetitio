@@ -1261,7 +1261,7 @@ describe("App", () => {
 
     expect(await screen.findByRole("heading", { name: "Problems" })).toBeInTheDocument();
     expect(await screen.findByText("Valid Parentheses")).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Last practiced" })).toHaveValue("never-first");
+    expect(screen.getByRole("combobox", { name: "Sort by" })).toHaveValue("never-first");
     expect(screen.getByText("Due now")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add problem" })).toBeInTheDocument();
   });

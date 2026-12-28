@@ -31,6 +31,20 @@ public sealed class MatrixExerciseExecutionTests
     }
 
     [Theory]
+    [InlineData("binary-search-tree-search-node")]
+    [InlineData("binary-search-tree-insert-node")]
+    [InlineData("binary-search-tree-remove-node")]
+    public async Task IterativeBstSolutionsPassTheExistingExerciseHarness(string slug)
+    {
+        var exercise = BasicExerciseCatalog.GetBySlug(slug)!;
+        Assert.NotNull(exercise.IterativeSolution);
+        var result = await Runner.ExecuteAsync(exercise, new() { SourceCode = exercise.IterativeSolution }, CancellationToken.None);
+
+        Assert.True(result.Compiled, result.CompilerOutput);
+        Assert.True(result.Passed, result.RuntimeOutput);
+    }
+
+    [Theory]
     [MemberData(nameof(MatrixSlugs))]
     public async Task UnimplementedStartersCompileButDoNotPass(string slug)
     {

@@ -34,7 +34,8 @@ public static class ReviewEndpoints
         var now = DateTime.UtcNow;
         var dueItems = await dbContext.LearningItems
             .AsNoTracking()
-            .Where(item => item.NextReviewAt != null && item.NextReviewAt <= now)
+            .Where(item => item.NextReviewAt != null && item.NextReviewAt <= now
+                && !dbContext.Flashcards.Any(card => card.LearningItemId == item.Id && card.IsArchived))
             .OrderBy(item => item.NextReviewAt)
             .ThenBy(item => item.Title)
             .ToListAsync();

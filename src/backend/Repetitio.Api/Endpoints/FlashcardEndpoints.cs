@@ -45,6 +45,9 @@ public static class FlashcardEndpoints
         group.MapPost("/decks/{id:guid}/missed-session", GetMissedDeckSessionAsync).WithName("CreateMissedFlashcardDeckSession");
         group.MapPut("/decks/{id:guid}", UpdateDeckAsync).WithName("UpdateFlashcardDeck");
         group.MapDelete("/decks/{id:guid}", DeleteDeckAsync).WithName("DeleteFlashcardDeck");
+        group.MapPut("/{id:guid}/archive", ArchiveCardAsync);
+        group.MapPut("/decks/{id:guid}/archive", ArchiveDeckAsync);
+        group.MapDelete("/decks/{id:guid}/cards/{cardId:guid}", RemoveDeckCardAsync);
         group.MapPost("/sessions/complete", CompleteSessionAsync).WithName("CompleteFlashcardSession");
 
         return app;
@@ -63,6 +66,7 @@ public static class FlashcardEndpoints
     private static async Task<IResult> GetFlashcardsAsync(
         RepetitioDbContext dbContext,
         LearningItemStatus? status,
+        bool? archived,
         LearningDifficulty? difficulty,
         string? search,
         string? tag,
@@ -70,7 +74,8 @@ public static class FlashcardEndpoints
         int page = 1,
         int pageSize = 10)
     {
-        var query = FlashcardQuery(dbContext).AsNoTracking();
+        var query = FlashcardQuery(dbContext).AsNoTracking()
+            .Where(card => card.IsArchived == (archived ?? false));
 
         if (status is not null)
         {
@@ -314,10 +319,12 @@ public static class FlashcardEndpoints
         string? search,
         string? tag,
         string? sort,
+        bool? archived,
         int page = 1,
         int pageSize = 10)
     {
-        var query = DeckQuery(dbContext).AsNoTracking();
+        var query = DeckQuery(dbContext).AsNoTracking()
+            .Where(deck => deck.IsArchived == (archived ?? false));
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -448,7 +455,13 @@ public static class FlashcardEndpoints
             return Results.NotFound();
         }
 
+        if (sourceDeck.IsArchived)
+        {
+            return Results.BadRequest("Restore this learning session before studying.");
+        }
+
         var missedCardIds = sourceDeck.Cards
+            .Where(deckCard => !deckCard.Flashcard.IsArchived)
             .OrderBy(deckCard => deckCard.SortOrder)
             .Where(deckCard => sourceDeck.Reviews.Any(review =>
                 review.FlashcardLearningItemId == deckCard.FlashcardLearningItemId
@@ -468,6 +481,28 @@ public static class FlashcardEndpoints
             $"{sourceDeck.Name} - missed review",
             $"Temporary review of flashcards previously missed in {sourceDeck.Name}.",
             Math.Min(sourceDeck.DefaultSessionSize, missedCardIds.Length)));
+    }
+
+    private static async Task<IResult> ArchiveCardAsync(RepetitioDbContext dbContext, Guid id, bool archived)
+    {
+        var updated = await dbContext.Flashcards.Where(card => card.LearningItemId == id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(card => card.IsArchived, archived));
+        return updated == 0 ? Results.NotFound() : Results.NoContent();
+    }
+
+    private static async Task<IResult> ArchiveDeckAsync(RepetitioDbContext dbContext, Guid id, bool archived)
+    {
+        var updated = await dbContext.FlashcardDecks.Where(deck => deck.Id == id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(deck => deck.IsArchived, archived));
+        return updated == 0 ? Results.NotFound() : Results.NoContent();
+    }
+
+    private static async Task<IResult> RemoveDeckCardAsync(RepetitioDbContext dbContext, Guid id, Guid cardId)
+    {
+        await dbContext.FlashcardDeckCards
+            .Where(card => card.DeckId == id && card.FlashcardLearningItemId == cardId)
+            .ExecuteDeleteAsync();
+        return Results.NoContent();
     }
 
     /// <summary>
@@ -973,6 +1008,7 @@ public static class FlashcardEndpoints
             Question = flashcard.Question,
             Explanation = flashcard.Explanation,
             Source = flashcard.Source,
+            IsArchived = flashcard.IsArchived,
             Status = flashcard.LearningItem.Status,
             Difficulty = flashcard.LearningItem.Difficulty,
             Confidence = flashcard.LearningItem.Confidence,
@@ -1016,6 +1052,7 @@ public static class FlashcardEndpoints
         return new FlashcardDeckResponse
         {
             Id = deck.Id,
+            IsArchived = deck.IsArchived,
             Name = nameOverride ?? deck.Name,
             Description = descriptionOverride ?? deck.Description,
             DefaultSessionSize = defaultSessionSizeOverride ?? deck.DefaultSessionSize,
@@ -1049,7 +1086,8 @@ public static class FlashcardEndpoints
             Id = deck.Id,
             Name = deck.Name,
             Description = deck.Description,
-            CardCount = deck.Cards.Count,
+            IsArchived = deck.IsArchived,
+            CardCount = deck.Cards.Count(card => !card.Flashcard.IsArchived),
             DefaultSessionSize = deck.DefaultSessionSize,
             TotalRuns = deck.TotalRuns,
             TotalReviews = deck.Reviews.Count,

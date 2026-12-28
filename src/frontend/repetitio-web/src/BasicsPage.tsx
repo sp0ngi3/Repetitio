@@ -271,6 +271,10 @@ export function BasicsPage(props: BasicsPageProps) {
                   <code>{selectedExercise.referenceSolution}</code>
                 </pre>
               </details>
+              {selectedExercise.iterativeSolution && <details className="solution-peek">
+                <summary>Peek iterative solution</summary>
+                <pre><code>{selectedExercise.iterativeSolution}</code></pre>
+              </details>}
             </div>
           </section>
 

@@ -110,6 +110,21 @@ function Playground({ source, close }: { source: string; close: () => void }) {
     const element = dialog.current!;
     if (typeof element.showModal === "function") element.showModal();
     else element.setAttribute("open", "");
+
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const fit = () => {
+      if (viewport.scale !== 1) return;
+      element.style.setProperty("--playground-visible-height", viewport.height + "px");
+      element.style.setProperty("--playground-visible-top", viewport.offsetTop + "px");
+    };
+    fit();
+    viewport.addEventListener("resize", fit);
+    viewport.addEventListener("scroll", fit);
+    return () => {
+      viewport.removeEventListener("resize", fit);
+      viewport.removeEventListener("scroll", fit);
+    };
   }, []);
   return <dialog ref={dialog} className="playground-dialog" aria-label="C# playground"
     onCancel={event => { event.preventDefault(); close(); }}>
@@ -130,6 +145,7 @@ export function DebuggerEditor({ code, onChange, close, editorId, runAction, pre
   const workspace = useRef<HTMLDivElement>(null);
   const mapping = useRef<{ offset: number; lineCount: number } | null>(null);
   const [lines, setLines] = useState<number[]>([]);
+  const [showDetails, setShowDetails] = useState(false);
   const [state, setState] = useState<Snapshot | null>(null);
   const [available, setAvailable] = useState<boolean | null>(null);
   const [error, setError] = useState("");
@@ -262,6 +278,7 @@ export function DebuggerEditor({ code, onChange, close, editorId, runAction, pre
   const paused = state?.status === "paused";
   const running = state?.status === "running" || paused;
   const showConsole = !!close || Boolean(state?.output);
+  const hasDetails = showConsole || paused;
   return <div ref={workspace} className={close ? "playground-shell" : "playground-shell playground-inline"}
     onKeyDown={event => {
       if (event.defaultPrevented) return;
@@ -285,10 +302,14 @@ export function DebuggerEditor({ code, onChange, close, editorId, runAction, pre
           {!runAction && <button type="button" className="primary-button" disabled={working || !available || !code.trim()} onClick={() => void start(false)}>Run</button>}
           <button type="button" className="secondary-button" disabled={working || !available || !code.trim()} title="Debug (F5)" onClick={() => void start(true)}>{prepareDebug ? "Debug tests" : "Debug"}</button>
         </>}
-        <button type="button" className="secondary-button" title="Toggle breakpoint on the current line (F9)" disabled={working} onClick={() => {
+        <button type="button" className="secondary-button" aria-label="Toggle breakpoint" title="Toggle breakpoint on the current line (F9)" disabled={working} onClick={() => {
           const view = getEditorView();
           if (view) void toggleBreakpoint(view.state.doc.lineAt(view.state.selection.main.head).number);
-        }}>Toggle breakpoint</button>
+        }}>Breakpoint</button>
+        {hasDetails && <button type="button" className="secondary-button playground-view-button"
+          aria-pressed={showDetails} onClick={() => setShowDetails(current => !current)}>
+          {showDetails ? "Code" : "Console & variables"}
+        </button>}
       </div>
       <p className="playground-status" role="status">{available === false ? "The C# worker is unavailable."
         : available === null ? "Connecting to the C# worker…"
@@ -296,12 +317,12 @@ export function DebuggerEditor({ code, onChange, close, editorId, runAction, pre
         : paused ? (prepareDebug ? "Paused in the test harness" : "Paused") : running ? "Running…" : state?.status === "finished" ? "Finished" : "Click the gutter or press F9 to set a breakpoint."}
         {lines.length > 0 && ` · Breakpoints: ${[...lines].sort((a, b) => a - b).join(", ")}`}</p>
       {error && <p className="error-banner" role="alert">{error}</p>}
-      <div className="playground-workspace">
+      <div className={showDetails && hasDetails ? "playground-workspace playground-show-inspector" : "playground-workspace"}>
         <CodeEditor id={editorId} language="csharp" value={code} onChange={onChange} disabled={working || running}
-          compact allowExpand={false} wrapByDefault={prepareDebug ? true : undefined}
+          compact allowExpand={false} wrapByDefault
           extension={editorExtension} label={editorId ? "Code" : "C# source code"}
           placeholder={prepareDebug ? "Write your solution here." : "Write a C# console program."} />
-        {(showConsole || paused) && <aside className="playground-inspector" aria-label="Execution details">
+        {hasDetails && <aside className="playground-inspector" aria-label="Execution details">
           {showConsole && <section><h3>Console</h3><pre>{state?.output || "No output yet."}</pre></section>}
           {paused && <section key={state.pause}><h3>Variables</h3>
             <VariableList values={state.variables ?? []} id={state.id} />

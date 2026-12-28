@@ -18,7 +18,7 @@ import {
   updateDsaProblem
 } from "./api";
 import { getPracticeAgeClass, getReviewDueClass } from "./practiceAge";
-import { sortByLastPracticed, type LastPracticedSort } from "./practiceSort";
+import { sortByLastPracticed, sortByReviewDate, type LastPracticedSort } from "./practiceSort";
 import { createDefaultNextReviewDate, toNextReviewTimestamp, type ReviewSchedulePreset } from "./reviewSchedule";
 import type {
   CreateDsaProblemRequest,
@@ -55,6 +55,8 @@ const outcomes: PracticeOutcome[] = ["Completed", "Passed", "Partial", "Failed"]
  */
 type DsaView = "dashboard" | "new" | "detail" | "import";
 
+type DsaSort = LastPracticedSort | "due-now" | "next-review";
+
 /**
  * Represents DSA list filters.
  */
@@ -65,8 +67,8 @@ interface DsaFilters {
   status: LearningItemStatus | "";
   /** Optional difficulty filter. */
   difficulty: LearningDifficulty | "";
-  /** Last practice sort preference. */
-  lastPracticedSort: LastPracticedSort;
+  /** Dashboard sort preference. */
+  lastPracticedSort: DsaSort;
 }
 
 /**
@@ -628,7 +630,12 @@ interface DsaDashboardProps {
 function DsaDashboard(props: DsaDashboardProps) {
   const [page, setPage] = useState(1);
   const sortedProblems = useMemo(
-    () => sortByLastPracticed(props.problems, props.filters.lastPracticedSort),
+    () => {
+      const mode = props.filters.lastPracticedSort;
+      return mode === "due-now" || mode === "next-review"
+        ? sortByReviewDate(props.problems, mode)
+        : sortByLastPracticed(props.problems, mode);
+    },
     [props.filters.lastPracticedSort, props.problems]
   );
   const totalPages = Math.max(1, Math.ceil(sortedProblems.length / dsaDashboardPageSize));
@@ -702,14 +709,16 @@ function DsaDashboard(props: DsaDashboardProps) {
         </label>
 
         <label>
-          Last practiced
+          Sort by
           <select
             value={props.filters.lastPracticedSort}
             onChange={(event) =>
-              props.onFiltersChange({ ...props.filters, lastPracticedSort: event.target.value as LastPracticedSort })
+              props.onFiltersChange({ ...props.filters, lastPracticedSort: event.target.value as DsaSort })
             }
           >
             <option value="never-first">Never practiced first</option>
+            <option value="due-now">Due now first</option>
+            <option value="next-review">Nearest upcoming review</option>
             <option value="oldest">Oldest first</option>
             <option value="newest">Newest first</option>
           </select>

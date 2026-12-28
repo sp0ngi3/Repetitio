@@ -5,6 +5,8 @@ import "./flashcardSessionEditor.css";
 import {
   completeFlashcardSession,
   createFlashcard,
+  changeFlashcardArchive,
+  removeFlashcardFromDeck,
   createFlashcardDeck,
   createMissedFlashcardDeckSession,
   deleteFlashcard,
@@ -266,6 +268,8 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
   const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
   const [flashcardTotalCount, setFlashcardTotalCount] = useState(0);
   const [flashcardAvailableTags, setFlashcardAvailableTags] = useState<string[]>([]);
+  const [showArchivedCards, setShowArchivedCards] = useState(false);
+  const [showArchivedDecks, setShowArchivedDecks] = useState(false);
   const [decks, setDecks] = useState<FlashcardDeckSummary[]>([]);
   const [deckTotalCount, setDeckTotalCount] = useState(0);
   const [deckAvailableTags, setDeckAvailableTags] = useState<string[]>([]);
@@ -340,6 +344,7 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
     try {
       const response = await getFlashcards({
         ...filters,
+        archived: showArchivedCards,
         search: debouncedCardSearch,
         page: currentPage,
         pageSize: flashcardsPageSize
@@ -363,6 +368,7 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
 
     try {
       const response = await getFlashcardDecks({
+        archived: showArchivedDecks,
         search: debouncedDeckSearch,
         tag: deckFilters.tag,
         sort: deckFilters.sort,
@@ -410,11 +416,11 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
 
   useEffect(() => {
     void loadFlashcards();
-  }, [debouncedCardSearch, filters.status, filters.difficulty, filters.tag, filters.sort, currentPage]);
+  }, [showArchivedCards, debouncedCardSearch, filters.status, filters.difficulty, filters.tag, filters.sort, currentPage]);
 
   useEffect(() => {
     void loadDecks();
-  }, [debouncedDeckSearch, deckFilters.tag, deckFilters.sort, deckPage]);
+  }, [showArchivedDecks, debouncedDeckSearch, deckFilters.tag, deckFilters.sort, deckPage]);
 
   useEffect(() => {
     let active = true;
@@ -885,8 +891,12 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
 
     try {
       const deck = await getFlashcardDeck(deckId);
+      if (deck.isArchived) {
+        setError("Restore this learning session before studying.");
+        return;
+      }
       const isShuffled = sessionShuffleModes[deck.id] ?? true;
-      const cards = selectStudyCards(deck.cards, isShuffled);
+      const cards = selectStudyCards(deck.cards.filter(card => !card.isArchived), isShuffled);
 
       if (cards.length === 0) {
         setError("This saved session has no flashcards.");
@@ -976,25 +986,61 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
       return;
     }
 
+    await finishStudy(studySession, nextReviews);
+  }
+
+  async function finishStudy(session: StudySession, reviews: StudySession["reviews"], removeId?: string) {
     setIsSaving(true);
     setError(null);
 
     try {
-      await completeFlashcardSession({
-        deckId: studySession.deck.id,
-        reviews: nextReviews
-      });
+      if (removeId) await removeFlashcardFromDeck(session.deck.id, removeId);
+      if (reviews.length) await completeFlashcardSession({ deckId: session.deck.id, reviews });
       await loadFlashcards();
       await loadDecks();
       await props.onChanged();
-      setStudySession({
-        ...studySession,
-        reviews: nextReviews,
-        isFlipped: true
-      });
+      setStudySession(null);
       setView("dashboard");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to save flashcard reviews.");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function removeCurrentStudyCard() {
+    if (!studySession || isSaving) return;
+    const { cards, index, deck, reviews } = studySession;
+    const card = cards[index];
+    if (!window.confirm(`Remove “${card.title}” from this session? The flashcard stays in your library.`)) return;
+
+    if (index === cards.length - 1) {
+      await finishStudy(studySession, reviews, card.id);
+      return;
+    }
+
+    setIsSaving(true);
+    setError(null);
+    try {
+      await removeFlashcardFromDeck(deck.id, card.id);
+      setStudySession({ ...studySession, cards: cards.filter(item => item.id !== card.id), isFlipped: false });
+      await Promise.all([loadDecks(), loadFlashcards(), props.onChanged()]);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Unable to remove the flashcard.");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function toggleArchive(item: Flashcard | FlashcardDeck | FlashcardDeckSummary, type: "card" | "deck") {
+    setIsSaving(true);
+    setError(null);
+    try {
+      await changeFlashcardArchive(item.id, !item.isArchived, type);
+      returnToDashboard();
+      await Promise.all([loadFlashcards(), loadDecks(), props.onChanged()]);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Unable to change archive status.");
     } finally {
       setIsSaving(false);
     }
@@ -1005,6 +1051,12 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
       <section className="tracker-page" aria-labelledby="flashcard-form-title">
         <PageHeading title={selectedCard ? "Edit flashcard" : "Add flashcard"} onBack={returnToDashboard} />
         {error ? <p className="error-banner">{error}</p> : null}
+        {selectedCard && <div className="editor-actions">
+          <button className="secondary-button" type="button" disabled={isSaving}
+            onClick={() => void toggleArchive(selectedCard, "card")}>
+            {selectedCard.isArchived ? "Restore flashcard" : "Archive flashcard"}
+          </button>
+        </div>}
         <FlashcardFormPanel
           form={cardForm}
           isSaving={isSaving}
@@ -1089,6 +1141,8 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
         isSaving={isSaving}
         session={studySession}
         onBack={returnToDashboard}
+        error={error}
+        onRemove={removeCurrentStudyCard}
         onEvaluate={evaluateCurrentCard}
         onFlip={() => setStudySession({ ...studySession, isFlipped: !studySession.isFlipped })}
       />
@@ -1187,6 +1241,11 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
       <div className="flashcards-dashboard-grid single-panel">
         {dashboardMode === "cards" ? (
         <section className="panel flashcard-board" aria-label="Flashcard records">
+          <label className="checkbox-row">
+            <input type="checkbox" checked={showArchivedCards}
+              onChange={event => { setShowArchivedCards(event.target.checked); setCurrentPage(1); }} />
+            Archived flashcards
+          </label>
           <div className="panel-heading">
             <div>
               <p className="eyebrow">Library</p>
@@ -1322,6 +1381,11 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
             </div>
           </div>
 
+          <label className="checkbox-row">
+            <input type="checkbox" checked={showArchivedDecks}
+              onChange={event => { setShowArchivedDecks(event.target.checked); setDeckPage(1); }} />
+            Archived learning sessions
+          </label>
           <div className="session-filter-panel">
             <label>
               Search sessions
@@ -1404,19 +1468,23 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
                         <span>Shuffle</span>
                       </label>
                       <div className="editor-actions compact-actions">
-                        <button className="secondary-button" type="button" disabled={isSaving} onClick={() => void startStudy(deck)}>
+                        <button className="secondary-button" type="button" disabled={isSaving || deck.isArchived || !deck.cardCount} onClick={() => void startStudy(deck)}>
                           <ActionIcon label="Start" />Start
                         </button>
                         <button
                           className="secondary-button"
                           type="button"
-                          disabled={isSaving || !hasMissedDeckReviews(deck)}
+                          disabled={isSaving || deck.isArchived || !deck.cardCount || !hasMissedDeckReviews(deck)}
                           onClick={() => void startMissedStudy(deck)}
                         >
                           <ActionIcon label="Review missed" />Review missed
                         </button>
                         <button className="secondary-button" type="button" disabled={isSaving} onClick={() => void openEditDeck(deck)}>
                           <ActionIcon label="Edit" />Edit
+                        </button>
+                        <button className="secondary-button" type="button" disabled={isSaving}
+                          onClick={() => void toggleArchive(deck, "deck")}>
+                          {deck.isArchived ? "Restore session" : "Archive session"}
                         </button>
                       </div>
                     </div>
@@ -2137,6 +2205,8 @@ function SessionJsonImport({ onAdd, remaining }: {
  * Props accepted by the study session page.
  */
 interface StudySessionPageProps {
+  error: string | null;
+  onRemove: () => void;
   /** Active study session. */
   session: StudySession;
   /** Whether review results are being saved. */
@@ -2169,6 +2239,7 @@ function StudySessionPage(props: StudySessionPageProps) {
         </div>
       </div>
 
+      {props.error && <p className="error-banner" role="alert">{props.error}</p>}
       <section className="panel flashcard-study-panel">
         <div className="flashcard-study-meta">
           <div>
@@ -2220,6 +2291,9 @@ function StudySessionPage(props: StudySessionPageProps) {
           >
             <ActionIcon label="Knew it" />Knew it
           </button></>}
+          <button className="secondary-button" type="button" disabled={props.isSaving} onClick={props.onRemove}>
+            Remove from session
+          </button>
         </div>
       </section>
     </section>

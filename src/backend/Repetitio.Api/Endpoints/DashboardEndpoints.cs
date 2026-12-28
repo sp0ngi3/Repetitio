@@ -145,7 +145,7 @@ public static class DashboardEndpoints
 
         var candidates = await dbContext.FlashcardDeckCards
             .AsNoTracking()
-            .Where(deckCard => flashcardIds.Contains(deckCard.FlashcardLearningItemId))
+            .Where(deckCard => !deckCard.Deck.IsArchived && flashcardIds.Contains(deckCard.FlashcardLearningItemId))
             .Select(deckCard => new
             {
                 FlashcardId = deckCard.FlashcardLearningItemId,
@@ -282,7 +282,7 @@ public static class DashboardEndpoints
 
         ids.UnionWith(await dbContext.DsaProblems.AsNoTracking().Select(problem => problem.LearningItemId).ToArrayAsync());
         ids.UnionWith(await dbContext.SystemDesignProblems.AsNoTracking().Select(problem => problem.LearningItemId).ToArrayAsync());
-        ids.UnionWith(await dbContext.Flashcards.AsNoTracking().Select(flashcard => flashcard.LearningItemId).ToArrayAsync());
+        ids.UnionWith(await dbContext.Flashcards.AsNoTracking().Where(flashcard => !flashcard.IsArchived).Select(flashcard => flashcard.LearningItemId).ToArrayAsync());
 
         return ids;
     }

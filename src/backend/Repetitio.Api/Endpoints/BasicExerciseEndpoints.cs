@@ -232,6 +232,7 @@ public static class BasicExerciseEndpoints
             StarterCode = exercise.StarterCode,
             FunctionSignature = exercise.FunctionSignature,
             ReferenceSolution = exercise.ReferenceSolution,
+            IterativeSolution = exercise.IterativeSolution,
             Tags = item.Tags.Select(itemTag => itemTag.Tag.Name).Order(StringComparer.Ordinal).ToArray(),
             Status = item.Status,
             Confidence = item.Confidence,

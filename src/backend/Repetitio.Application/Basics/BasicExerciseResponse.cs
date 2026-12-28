@@ -73,6 +73,9 @@ public record BasicExerciseResponse
     /// </summary>
     public required string ReferenceSolution { get; init; }
 
+    /// <summary>Gets the alternative iterative reference solution when available.</summary>
+    public string? IterativeSolution { get; init; }
+
     /// <summary>
     /// Gets the tag names associated with the exercise.
     /// </summary>

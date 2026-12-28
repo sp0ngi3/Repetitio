@@ -147,6 +147,11 @@ namespace Repetitio.Infrastructure.Persistence.Migrations
                         .HasMaxLength(12000)
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("IsArchived")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("Question")
                         .IsRequired()
                         .HasMaxLength(8000)
@@ -179,6 +184,11 @@ namespace Repetitio.Infrastructure.Persistence.Migrations
                     b.Property<string>("Description")
                         .HasMaxLength(4000)
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsArchived")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
 
                     b.Property<DateTime?>("LastPracticedAt")
                         .HasColumnType("TEXT");

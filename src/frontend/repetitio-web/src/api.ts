@@ -350,6 +350,7 @@ export function createDsaSolution(id: string, request: CreateDsaSolutionRequest)
  * @returns Flashcards sorted by review status and title.
  */
 export function getFlashcards(filters: {
+  archived?: boolean;
   status?: LearningItemStatus | "";
   difficulty?: LearningDifficulty | "";
   search?: string;
@@ -359,6 +360,7 @@ export function getFlashcards(filters: {
   pageSize?: number;
 } = {}): Promise<PagedFlashcardResponse> {
   const query = new URLSearchParams();
+  if (filters.archived) query.set("archived", "true");
 
   if (filters.status) {
     query.set("status", filters.status);
@@ -466,6 +468,7 @@ export async function deleteFlashcard(id: string): Promise<void> {
  * @returns Paged saved flashcard decks.
  */
 export function getFlashcardDecks(filters: {
+  archived?: boolean;
   search?: string;
   tag?: string;
   sort?: "priority" | "last-practiced-oldest" | "last-practiced-newest" | "created-newest" | "name";
@@ -473,6 +476,7 @@ export function getFlashcardDecks(filters: {
   pageSize?: number;
 } = {}): Promise<PagedFlashcardDeckResponse> {
   const query = new URLSearchParams();
+  if (filters.archived) query.set("archived", "true");
 
   if (filters.search?.trim()) {
     query.set("search", filters.search.trim());
@@ -540,6 +544,20 @@ export function createMissedFlashcardDeckSession(id: string): Promise<FlashcardD
  * @param request - Deck update payload.
  * @returns The updated flashcard deck.
  */
+export async function changeFlashcardArchive(id: string, archived: boolean, type: "card" | "deck") {
+  const resource = type === "deck" ? `decks/${id}` : id;
+  await mutateFlashcard(`${resource}/archive?archived=${archived}`, "PUT");
+}
+
+export function removeFlashcardFromDeck(deckId: string, cardId: string) {
+  return mutateFlashcard(`decks/${deckId}/cards/${cardId}`, "DELETE");
+}
+
+async function mutateFlashcard(path: string, method: "PUT" | "DELETE") {
+  const response = await fetch(`${apiBaseUrl}/api/flashcards/${path}`, { method });
+  if (!response.ok) throw new Error(await response.text() || `Request failed with ${response.status}`);
+}
+
 export function updateFlashcardDeck(id: string, request: SaveFlashcardDeckRequest): Promise<FlashcardDeck> {
   return requestJson<FlashcardDeck>(`/api/flashcards/decks/${id}`, {
     method: "PUT",

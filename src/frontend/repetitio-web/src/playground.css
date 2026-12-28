@@ -105,11 +105,35 @@
 .flashcard-review-actions button, .flashcard-reading-examples button { min-height: 44px; }
 html[data-style] .wiki-study-flashcard > .flashcard-readable-text { font-size: 1rem; text-transform: none; font-weight: 400; }
 
+
+.playground-controls .playground-view-button { display: none; }
+
 @media (max-width: 760px), (max-height: 520px) {
-  .playground-dialog { width: 100vw; height: 100dvh; margin: 0; border: 0; border-radius: 0; }
-  .playground-shell { height: auto; }
-  .playground-header { padding-top: max(12px, env(safe-area-inset-top)); }
-  .playground-workspace { grid-template-columns: minmax(0, 1fr); padding-bottom: max(14px, env(safe-area-inset-bottom)); }
-  .playground-workspace > .code-workbench-anchor { height: clamp(240px, 54dvh, 500px); }
-  .playground-inspector { overflow: visible; }
+  .playground-dialog {
+    position: fixed;
+    inset: var(--playground-visible-top, 0px) 0 auto;
+    width: 100%;
+    height: var(--playground-visible-height, 100dvh);
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+  .playground-header {
+    padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));
+  }
+  .playground-controls { gap: 4px; padding: 4px 8px 0; }
+  .playground-controls button { padding: 4px 8px; font-size: .8rem; }
+  .playground-controls .playground-view-button { display: inline-flex; }
+  .playground-status { margin: 4px 8px; font-size: .75rem; }
+  .playground-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .playground-dialog .playground-workspace { min-height: 140px; }
+  .playground-inline .playground-workspace { min-height: clamp(300px, 67dvh, 640px); }
+  .playground-inline .code-workbench-anchor { height: clamp(300px, 67dvh, 640px); }
+  .playground-workspace .playground-inspector { display: none; }
+  .playground-show-inspector > .code-workbench-anchor { display: none; }
+  .playground-show-inspector .playground-inspector { display: block; max-height: none; overflow: auto; }
 }

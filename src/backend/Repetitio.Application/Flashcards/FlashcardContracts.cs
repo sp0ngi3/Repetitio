@@ -133,6 +133,9 @@ public sealed record UpdateFlashcardRequest : CreateFlashcardRequest
 /// </summary>
 public sealed record FlashcardResponse
 {
+    /// <summary>Gets whether this item is excluded from active study.</summary>
+    public bool IsArchived { get; init; }
+
     /// <summary>
     /// Gets the related learning item identifier.
     /// </summary>
@@ -278,6 +281,9 @@ public sealed record SaveFlashcardDeckRequest
 /// </summary>
 public sealed record FlashcardDeckResponse
 {
+    /// <summary>Gets whether this item is excluded from active study.</summary>
+    public bool IsArchived { get; init; }
+
     /// <summary>
     /// Gets the deck identifier.
     /// </summary>
@@ -349,6 +355,9 @@ public sealed record FlashcardDeckResponse
 /// </summary>
 public sealed record FlashcardDeckSummaryResponse
 {
+    /// <summary>Gets whether this item is excluded from active study.</summary>
+    public bool IsArchived { get; init; }
+
     /// <summary>
     /// Gets the deck identifier.
     /// </summary>
