@@ -313,6 +313,21 @@ public sealed class RepetitioDbContext : DbContext
             entity.HasIndex(deck => deck.NextReviewAt);
         });
 
+        modelBuilder.Entity<FlashcardDeckWikiLink>(entity =>
+        {
+            entity.ToTable("FlashcardDeckWikiLinks");
+            entity.HasKey(link => link.DeckId);
+            entity.HasIndex(link => link.WikiPageId);
+            entity.HasOne<FlashcardDeck>()
+                .WithOne(deck => deck.WikiLink)
+                .HasForeignKey<FlashcardDeckWikiLink>(link => link.DeckId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(link => link.WikiPage)
+                .WithMany()
+                .HasForeignKey(link => link.WikiPageId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
         modelBuilder.Entity<FlashcardDeckCard>(entity =>
         {
             entity.HasKey(deckCard => new { deckCard.DeckId, deckCard.FlashcardLearningItemId });

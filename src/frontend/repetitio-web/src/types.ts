@@ -890,7 +890,14 @@ export interface FlashcardDeckMembership {
 /**
  * Represents the payload used to save a flashcard deck.
  */
+export interface WikiSessionLink {
+  id: string;
+  title: string;
+}
+
 export interface SaveFlashcardDeckRequest {
+  wikiPageId?: string;
+  unlinkWikiPage?: boolean;
   /** Deck name. */
   name: string;
   /** Optional deck description. */
@@ -906,6 +913,7 @@ export interface SaveFlashcardDeckRequest {
  * Represents a saved flashcard deck returned by the API.
  */
 export interface FlashcardDeck {
+  wikiLink?: WikiSessionLink | null;
   isArchived?: boolean;
   /** Deck identifier. */
   id: string;
@@ -939,6 +947,7 @@ export interface FlashcardDeck {
  * Represents a saved flashcard learning session summary returned by list endpoints.
  */
 export interface FlashcardDeckSummary {
+  wikiLink?: WikiSessionLink | null;
   isArchived?: boolean;
   /** Deck identifier. */
   id: string;

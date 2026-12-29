@@ -197,9 +197,11 @@ export function App() {
     setActivePage(toAppPage(target.type));
   }
 
-  /**
-   * Clears a handled deep-link target.
-   */
+  function openWikiArticle(id: string) {
+    setFocusedWikiTarget({ id, nonce: Date.now() });
+    setActivePage("wiki");
+  }
+
   function clearFocusedLearningTarget() {
     setFocusedLearningTarget(null);
   }
@@ -223,10 +225,7 @@ export function App() {
           dashboard={dashboard}
           groupedCounts={groupedCounts}
           onOpenItem={openLearningTarget}
-          onOpenWikiArticle={id => {
-            setFocusedWikiTarget({ id, nonce: Date.now() });
-            setActivePage("wiki");
-          }}
+          onOpenWikiArticle={openWikiArticle}
         />
       ) : null}
 
@@ -269,6 +268,7 @@ export function App() {
               : null
           }
           focusDeckId={focusedLearningTarget?.type === "Flashcard" ? focusedLearningTarget.learningSessionId : null}
+          onOpenWiki={openWikiArticle}
           focusNonce={focusedLearningTarget?.type === "Flashcard" ? focusedLearningTarget.nonce : null}
           onChanged={refreshData}
           onFocusHandled={clearFocusedLearningTarget}
@@ -279,7 +279,8 @@ export function App() {
 
       {activePage === "wiki" ? <Suspense fallback={<p role="status">Loading Wiki...</p>}>
         <WikiPage key={focusedWikiTarget?.nonce ?? "wiki"}
-          focusPageId={focusedWikiTarget?.id} focusStudyKind={focusedWikiTarget?.kind} />
+          focusPageId={focusedWikiTarget?.id} focusStudyKind={focusedWikiTarget?.kind}
+          onOpenLearningSession={id => openLearningTarget({ type: "Flashcard", id, learningSessionId: id })} />
       </Suspense> : null}
 
       {activePage === "settings" ? (

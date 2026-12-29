@@ -126,3 +126,15 @@
   .session-row-menu > div > * { flex: 1 1 7rem; }
   .study-question-toggle { width: 100%; }
 }
+
+.wiki-topic-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: .6rem;
+  padding: .65rem;
+}
+.wiki-topic-picker label, .wiki-topic-picker select, .wiki-topic-picker input {
+  width: 100%;
+  min-width: 0;
+}
+.flashcard-session-name small.session-wiki-label { color: var(--accent); }

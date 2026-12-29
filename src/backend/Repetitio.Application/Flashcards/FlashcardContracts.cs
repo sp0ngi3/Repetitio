@@ -253,6 +253,11 @@ public sealed record PagedFlashcardResponse
 /// </summary>
 public sealed record SaveFlashcardDeckRequest
 {
+    public Guid? WikiPageId { get; init; }
+
+    /// <summary>Removes the link when no replacement page is supplied.</summary>
+    public bool UnlinkWikiPage { get; init; }
+
     /// <summary>
     /// Gets the deck name.
     /// </summary>
@@ -281,6 +286,8 @@ public sealed record SaveFlashcardDeckRequest
 /// </summary>
 public sealed record FlashcardDeckResponse
 {
+    public WikiSessionLink? WikiLink { get; init; }
+
     /// <summary>Gets whether this item is excluded from active study.</summary>
     public bool IsArchived { get; init; }
 
@@ -355,6 +362,8 @@ public sealed record FlashcardDeckResponse
 /// </summary>
 public sealed record FlashcardDeckSummaryResponse
 {
+    public WikiSessionLink? WikiLink { get; init; }
+
     /// <summary>Gets whether this item is excluded from active study.</summary>
     public bool IsArchived { get; init; }
 
@@ -517,3 +526,6 @@ public sealed record CompleteFlashcardSessionResponse
     /// </summary>
     public required int MissedAnswers { get; init; }
 }
+
+/// <summary>Identifies the Wiki topic associated with a saved session.</summary>
+public sealed record WikiSessionLink(Guid Id, string Title);

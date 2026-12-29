@@ -8,6 +8,8 @@ public sealed class FlashcardDeck
     /// <summary>Gets or sets whether this item is excluded from active study.</summary>
     public bool IsArchived { get; set; }
 
+    public FlashcardDeckWikiLink? WikiLink { get; set; }
+
     /// <summary>
     /// Gets or sets the unique deck identifier.
     /// </summary>

@@ -322,6 +322,8 @@ public static class FlashcardEndpoints
         bool? archived,
         bool? due,
         string? pinnedIds,
+        Guid? wikiPageId,
+        bool? unlinked,
         int page = 1,
         int pageSize = 10)
     {
@@ -334,6 +336,8 @@ public static class FlashcardEndpoints
             query = query.Where(deck =>
                 deck.Name.Contains(normalizedSearch)
                 || (deck.Description != null && deck.Description.Contains(normalizedSearch))
+                || (deck.WikiLink != null &&
+                    (deck.WikiLink.WikiPage.Title.Contains(normalizedSearch) || deck.WikiLink.WikiPage.Path.Contains(normalizedSearch)))
                 || deck.Cards.Any(deckCard =>
                     deckCard.Flashcard.LearningItem.Title.Contains(normalizedSearch)
                     || deckCard.Flashcard.Question.Contains(normalizedSearch)
@@ -342,18 +346,13 @@ public static class FlashcardEndpoints
                     || deckCard.Flashcard.LearningItem.Tags.Any(itemTag => itemTag.Tag.Name.Contains(normalizedSearch))));
         }
 
-        var tags = await query
-            .SelectMany(deck => deck.Cards.SelectMany(deckCard =>
-                deckCard.Flashcard.LearningItem.Tags.Select(itemTag => itemTag.Tag.Name)))
-            .Distinct()
-            .OrderBy(tagName => tagName)
-            .ToArrayAsync();
-
-        if (!string.IsNullOrWhiteSpace(tag))
+        if (wikiPageId.HasValue)
         {
-            var normalizedTag = tag.Trim();
-            query = query.Where(deck => deck.Cards.Any(deckCard =>
-                deckCard.Flashcard.LearningItem.Tags.Any(itemTag => itemTag.Tag.Name == normalizedTag)));
+            query = query.Where(deck => deck.WikiLink != null && deck.WikiLink.WikiPageId == wikiPageId.Value);
+        }
+        else if (unlinked == true)
+        {
+            query = query.Where(deck => deck.WikiLink == null);
         }
 
         if (due == true)
@@ -371,6 +370,20 @@ public static class FlashcardEndpoints
             query = query.Where(deck => ids.Contains(deck.Id));
         }
 
+        var tags = await query
+            .SelectMany(deck => deck.Cards.SelectMany(deckCard =>
+                deckCard.Flashcard.LearningItem.Tags.Select(itemTag => itemTag.Tag.Name)))
+            .Distinct()
+            .OrderBy(tagName => tagName)
+            .ToArrayAsync();
+
+        if (!string.IsNullOrWhiteSpace(tag))
+        {
+            var normalizedTag = tag.Trim();
+            query = query.Where(deck => deck.Cards.Any(deckCard =>
+                deckCard.Flashcard.LearningItem.Tags.Any(itemTag => itemTag.Tag.Name == normalizedTag)));
+        }
+
         var normalizedPage = NormalizePage(page);
         var normalizedPageSize = NormalizePageSize(pageSize);
         var totalCount = await query.CountAsync();
@@ -382,6 +395,7 @@ public static class FlashcardEndpoints
                 Id = deck.Id,
                 Name = deck.Name,
                 Description = deck.Description,
+                WikiLink = deck.WikiLink == null ? null : new WikiSessionLink(deck.WikiLink.WikiPageId, deck.WikiLink.WikiPage.Title),
                 IsArchived = deck.IsArchived,
                 CardCount = deck.Cards.Count(card => !card.Flashcard.IsArchived),
                 DefaultSessionSize = deck.DefaultSessionSize,
@@ -447,6 +461,11 @@ public static class FlashcardEndpoints
             return Results.BadRequest("Default session size must be between 1 and 200.");
         }
 
+        if (request.WikiPageId is Guid wikiId && !await dbContext.WikiPages.AnyAsync(page => page.Id == wikiId))
+        {
+            return Results.BadRequest("The linked Wiki page does not exist.");
+        }
+
         var uniqueCardIds = request.FlashcardIds.Distinct().ToArray();
 
         var newCards = request.NewFlashcards ?? [];
@@ -472,6 +491,11 @@ public static class FlashcardEndpoints
             CreatedAt = now,
             UpdatedAt = now
         };
+
+        if (request.WikiPageId is Guid pageId)
+        {
+            deck.WikiLink = new FlashcardDeckWikiLink { DeckId = deck.Id, WikiPageId = pageId };
+        }
 
         AddDeckCards(deck, [.. uniqueCardIds, .. await StageFlashcardsAsync(dbContext, newCards, now)]);
         dbContext.FlashcardDecks.Add(deck);
@@ -570,6 +594,11 @@ public static class FlashcardEndpoints
             return Results.BadRequest("Default session size must be between 1 and 200.");
         }
 
+        if (request.WikiPageId is Guid wikiId && !await dbContext.WikiPages.AnyAsync(page => page.Id == wikiId))
+        {
+            return Results.BadRequest("The linked Wiki page does not exist.");
+        }
+
         var uniqueCardIds = request.FlashcardIds.Distinct().ToArray();
 
         var newCards = request.NewFlashcards ?? [];
@@ -577,6 +606,7 @@ public static class FlashcardEndpoints
 
         var deck = await dbContext.FlashcardDecks
             .Include(savedDeck => savedDeck.Cards)
+            .Include(savedDeck => savedDeck.WikiLink)
             .FirstOrDefaultAsync(savedDeck => savedDeck.Id == id);
 
         if (deck is null)
@@ -592,6 +622,16 @@ public static class FlashcardEndpoints
         if (existingCardIds.Count != uniqueCardIds.Length)
         {
             return Results.BadRequest("Every selected flashcard must exist.");
+        }
+
+        if (request.WikiPageId is Guid pageId)
+        {
+            deck.WikiLink ??= new FlashcardDeckWikiLink { DeckId = deck.Id };
+            deck.WikiLink.WikiPageId = pageId;
+        }
+        else if (request.UnlinkWikiPage)
+        {
+            deck.WikiLink = null;
         }
 
         deck.Name = request.Name.Trim();
@@ -878,6 +918,14 @@ public static class FlashcardEndpoints
                 .ThenBy(deck => deck.Name);
         }
 
+        if (string.Equals(sort, "wiki", StringComparison.OrdinalIgnoreCase))
+        {
+            return query.OrderBy(deck => deck.WikiLink == null)
+                .ThenBy(deck => deck.WikiLink!.WikiPage.Path)
+                .ThenBy(deck => deck.Name)
+                .ThenBy(deck => deck.Id);
+        }
+
         if (string.Equals(sort, NameSort, StringComparison.OrdinalIgnoreCase))
         {
             return query.OrderBy(deck => deck.Name);
@@ -897,6 +945,7 @@ public static class FlashcardEndpoints
     private static IQueryable<FlashcardDeck> DeckQuery(RepetitioDbContext dbContext)
     {
         return dbContext.FlashcardDecks
+            .Include(deck => deck.WikiLink).ThenInclude(link => link!.WikiPage)
             .Include(deck => deck.Reviews)
             .Include(deck => deck.Cards)
             .ThenInclude(deckCard => deckCard.Flashcard)
@@ -1097,6 +1146,7 @@ public static class FlashcardEndpoints
             Id = deck.Id,
             IsArchived = deck.IsArchived,
             Name = nameOverride ?? deck.Name,
+            WikiLink = deck.WikiLink is { } link ? new WikiSessionLink(link.WikiPageId, link.WikiPage.Title) : null,
             Description = descriptionOverride ?? deck.Description,
             DefaultSessionSize = defaultSessionSizeOverride ?? deck.DefaultSessionSize,
             TotalRuns = deck.TotalRuns,

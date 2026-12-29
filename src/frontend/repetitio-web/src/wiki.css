@@ -282,3 +282,27 @@
   .wiki-json-workspace .dsa-code-input, .wiki-json-workspace .dsa-code-lines { min-height: 50dvh; }
   .wiki-json-preview { max-height: 65dvh; padding: 0; }
 }
+
+.wiki-linked-sessions {
+  margin-block: 1.25rem;
+  padding: .85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.wiki-linked-sessions ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.wiki-linked-sessions li,
+.wiki-linked-sessions nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem;
+  padding-block: .45rem;
+}
+.wiki-linked-sessions li + li { border-top: 1px solid var(--border); }
+.wiki-linked-sessions li > div { min-width: 0; overflow-wrap: anywhere; }
+.wiki-linked-sessions small { display: block; color: var(--muted); }

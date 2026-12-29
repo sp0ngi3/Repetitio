@@ -6,6 +6,7 @@ import {
   getWikiPage,
   getWikiPages,
   getWikiTree,
+  getFlashcardDecks,
   getWikiStudy,
   importWikiImageUrl,
   importWikiPages,
@@ -282,8 +283,9 @@ export const sampleImport = JSON.stringify(
   2
 );
 
-export function WikiPage({ focusPageId, focusStudyKind }: {
+export function WikiPage({ focusPageId, focusStudyKind, onOpenLearningSession }: {
   focusPageId?: string;
+  onOpenLearningSession?: (id: string) => void;
   focusStudyKind?: WikiStudyModeProgress["kind"];
 } = {}) {
   const compact = useCompactLayout();
@@ -807,6 +809,7 @@ export function WikiPage({ focusPageId, focusStudyKind }: {
               window.dispatchEvent(new Event("wiki-study-updated"));
             }}
             onOpenChild={selectPage}
+            onOpenLearningSession={onOpenLearningSession}
           />
         ) : null}
 
@@ -897,6 +900,49 @@ export function WikiPage({ focusPageId, focusStudyKind }: {
   );
 }
 
+function WikiLinkedSessions({ pageId, onOpen }: { pageId: string; onOpen: (id: string) => void }) {
+  const pageSize = 5;
+  const [page, setPage] = useState(1);
+  const [result, setResult] = useState<Awaited<ReturnType<typeof getFlashcardDecks>> | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let current = true;
+    setLoading(true);
+    setFailed(false);
+    void getFlashcardDecks({ wikiPageId: pageId, page, pageSize, sort: "name" }).then(response => {
+      if (current) setResult(response);
+    }).catch(() => {
+      if (current) setFailed(true);
+    }).finally(() => {
+      if (current) setLoading(false);
+    });
+    return () => { current = false; };
+  }, [pageId, page, attempt]);
+
+  if (failed) return <p>Could not load linked sessions. <button className="text-button" type="button"
+    onClick={() => setAttempt(n => n + 1)}>Retry</button></p>;
+  if (!result?.totalCount) return null;
+
+  return <section className="wiki-linked-sessions" aria-label="Linked learning sessions" aria-busy={loading}>
+    <h2>Linked learning sessions</h2>
+    <ul>{result.items.map(deck => <li key={deck.id}>
+      <div><strong>{deck.name}</strong><small>{deck.cardCount} cards</small></div>
+      <button className="secondary-button compact-button" type="button" disabled={!deck.cardCount}
+        aria-label={`Study ${deck.name}`} onClick={() => onOpen(deck.id)}>Study</button>
+    </li>)}</ul>
+    {result.totalCount > pageSize && <nav aria-label="Linked learning sessions pagination">
+      <button className="secondary-button compact-button" type="button" disabled={loading || page === 1}
+        onClick={() => setPage(current => current - 1)}>Previous</button>
+      <span>{page} / {Math.ceil(result.totalCount / pageSize)}</span>
+      <button className="secondary-button compact-button" type="button" disabled={loading || page * pageSize >= result.totalCount}
+        onClick={() => setPage(current => current + 1)}>Next</button>
+    </nav>}
+  </section>;
+}
+
 function WikiArticle(props: {
   isSavingGolden: boolean;
   onToggleGolden: () => void;
@@ -916,6 +962,7 @@ function WikiArticle(props: {
   onCreateChild: () => void;
   onDownloadPdf: () => void;
   onOpenChild: (id: string) => void;
+  onOpenLearningSession?: (id: string) => void;
 }) {
   const compact = useCompactLayout();
   const hasKnowledgeChecks = Boolean(props.page && props.treeNodes.length > 0);
@@ -1016,6 +1063,8 @@ function WikiArticle(props: {
             {shouldRenderSummaryLead(props.page) ? <p className="wiki-lead">{props.page.summary}</p> : null}
             {props.renderedMarkdown.nodes.length ? props.renderedMarkdown.nodes : <p className="empty-state">This article is empty.</p>}
 
+            {props.onOpenLearningSession && <WikiLinkedSessions pageId={props.page.id}
+              onOpen={props.onOpenLearningSession} />}
             <WikiSourceList sources={props.page.sources} />
             <WikiProgressSummary progress={props.progress} />
             <WikiBranchProgress topics={props.branchProgress} rootId={props.page.id} />

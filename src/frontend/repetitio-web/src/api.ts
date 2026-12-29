@@ -471,9 +471,11 @@ export function getFlashcardDecks(filters: {
   archived?: boolean;
   due?: boolean;
   pinnedIds?: string[];
+  wikiPageId?: string;
+  unlinked?: boolean;
   search?: string;
   tag?: string;
-  sort?: "priority" | "last-practiced-oldest" | "last-practiced-newest" | "created-newest" | "name";
+  sort?: "priority" | "last-practiced-oldest" | "last-practiced-newest" | "created-newest" | "name" | "wiki";
   page?: number;
   pageSize?: number;
 } = {}): Promise<PagedFlashcardDeckResponse> {
@@ -481,6 +483,8 @@ export function getFlashcardDecks(filters: {
   if (filters.archived) query.set("archived", "true");
   if (filters.due) query.set("due", "true");
   if (filters.pinnedIds) query.set("pinnedIds", filters.pinnedIds.join(","));
+  if (filters.wikiPageId) query.set("wikiPageId", filters.wikiPageId);
+  if (filters.unlinked) query.set("unlinked", "true");
 
   if (filters.search?.trim()) {
     query.set("search", filters.search.trim());

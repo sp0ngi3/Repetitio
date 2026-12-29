@@ -234,6 +234,21 @@ namespace Repetitio.Infrastructure.Persistence.Migrations
                     b.ToTable("FlashcardDeckCards");
                 });
 
+            modelBuilder.Entity("Repetitio.Domain.Flashcards.FlashcardDeckWikiLink", b =>
+                {
+                    b.Property<Guid>("DeckId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WikiPageId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("DeckId");
+
+                    b.HasIndex("WikiPageId");
+
+                    b.ToTable("FlashcardDeckWikiLinks", (string)null);
+                });
+
             modelBuilder.Entity("Repetitio.Domain.Flashcards.FlashcardReview", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1000,6 +1015,23 @@ namespace Repetitio.Infrastructure.Persistence.Migrations
                     b.Navigation("Flashcard");
                 });
 
+            modelBuilder.Entity("Repetitio.Domain.Flashcards.FlashcardDeckWikiLink", b =>
+                {
+                    b.HasOne("Repetitio.Domain.Flashcards.FlashcardDeck", null)
+                        .WithOne("WikiLink")
+                        .HasForeignKey("Repetitio.Domain.Flashcards.FlashcardDeckWikiLink", "DeckId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Repetitio.Domain.Wiki.WikiPage", "WikiPage")
+                        .WithMany()
+                        .HasForeignKey("WikiPageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("WikiPage");
+                });
+
             modelBuilder.Entity("Repetitio.Domain.Flashcards.FlashcardReview", b =>
                 {
                     b.HasOne("Repetitio.Domain.Flashcards.FlashcardDeck", "Deck")
@@ -1168,6 +1200,8 @@ namespace Repetitio.Infrastructure.Persistence.Migrations
                     b.Navigation("Cards");
 
                     b.Navigation("Reviews");
+
+                    b.Navigation("WikiLink");
                 });
 
             modelBuilder.Entity("Repetitio.Domain.LearningItems.LearningItem", b =>

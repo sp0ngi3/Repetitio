@@ -3,6 +3,7 @@ import { FlashcardText, FlashcardPlaygroundLinks } from "./Playground";
 import { ChangeEvent, FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import "./flashcardSessionEditor.css";
 import "./flashcardWorkspace.css";
+import { WikiTopicPicker } from "./WikiTopicPicker";
 import {
   completeFlashcardSession,
   createFlashcard,
@@ -73,7 +74,7 @@ type FlashcardSort = "priority" | "last-practiced-oldest" | "last-practiced-newe
 /**
  * Saved learning session sort modes supported by the API.
  */
-type LearningSessionSort = "priority" | "last-practiced-oldest" | "last-practiced-newest" | "created-newest" | "name";
+type LearningSessionSort = "priority" | "last-practiced-oldest" | "last-practiced-newest" | "created-newest" | "name" | "wiki";
 
 /**
  * Number of flashcards shown on one dashboard page.
@@ -120,6 +121,7 @@ interface FlashcardForm {
  * Editable saved deck form state.
  */
 interface FlashcardDeckForm {
+  wikiPageId: string;
   /** Deck name. */
   name: string;
   /** Optional deck description. */
@@ -220,6 +222,7 @@ const emptyFlashcardForm: FlashcardForm = {
  * Initial saved deck form values.
  */
 const emptyDeckForm: FlashcardDeckForm = {
+  wikiPageId: "",
   name: "",
   description: "",
   defaultSessionSize: "25",
@@ -275,6 +278,7 @@ interface FlashcardsPageProps {
   focusCardId?: string | null;
   /** Saved learning session id to start from the Overview page. */
   focusDeckId?: string | null;
+  onOpenWiki?: (id: string) => void;
   /** Changes when the same focused card should be reopened. */
   focusNonce?: number | null;
   /** Called after flashcard practice changes global progress data. */
@@ -303,6 +307,8 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
   const [flashcardAvailableTags, setFlashcardAvailableTags] = useState<string[]>([]);
   const [showArchivedCards, setShowArchivedCards] = useState(false);
   const [showArchivedDecks, setShowArchivedDecks] = useState(false);
+  const [wikiFilter, setWikiFilter] = useState("");
+  const [showWikiPicker, setShowWikiPicker] = useState(false);
   const [previewDeckId, setPreviewDeckId] = useState<string | null>(null);
   const [decks, setDecks] = useState<FlashcardDeckSummary[]>([]);
   const [deckTotalCount, setDeckTotalCount] = useState(0);
@@ -405,6 +411,8 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
         archived: !isStudyQueue && showArchivedDecks,
         due: isStudyQueue && studyQueue === "due",
         pinnedIds: isStudyQueue && studyQueue === "pinned" ? pinnedIds : undefined,
+        wikiPageId: wikiFilter && wikiFilter !== "unlinked" ? wikiFilter : undefined,
+        unlinked: wikiFilter === "unlinked",
         search: debouncedSearch,
         tag: deckFilters.tag,
         sort: isStudyQueue ? "priority" : deckFilters.sort,
@@ -458,7 +466,7 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
 
   useEffect(() => {
     void loadDecks();
-  }, [showArchivedDecks, debouncedSearch, deckFilters.tag, deckFilters.sort, deckPage, isStudyQueue, studyQueue, pinnedIds]);
+  }, [showArchivedDecks, debouncedSearch, deckFilters.tag, deckFilters.sort, deckPage, isStudyQueue, studyQueue, pinnedIds, wikiFilter]);
 
   useEffect(() => {
     let active = true;
@@ -862,7 +870,7 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
     setError(null);
 
     try {
-      const request = toSaveFlashcardDeckRequest(deckForm, newDeckCards.map(({ card }) => card));
+      const request = toSaveFlashcardDeckRequest(deckForm, newDeckCards.map(({ card }) => card), selectedDeck);
       if (selectedDeck) {
         await updateFlashcardDeck(selectedDeck.id, request);
       } else {
@@ -1581,10 +1589,18 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
                 <option value="last-practiced-newest">Newest practiced</option>
                 <option value="created-newest">Newest created</option>
                 <option value="name">Name</option>
+                <option value="wiki">Wiki tree / article</option>
               </select>
             </label>
           </div></>}
 
+          <details className="collapsible-filter-panel" onToggle={event => {
+            if (event.currentTarget.open) setShowWikiPicker(true);
+          }}>
+            <summary><span>Wiki topic</span>{wikiFilter && <small>Filter active</small>}</summary>
+            {showWikiPicker && <WikiTopicPicker value={wikiFilter} emptyLabel="All sessions" allowUnlinked
+              onChange={id => { setWikiFilter(id); setDeckPage(1); setPreviewDeckId(null); }} />}
+          </details>
           <TagFilterPanel
             availableTags={deckAvailableTags}
             selectedTag={deckFilters.tag}
@@ -1613,6 +1629,7 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
                         <strong>{deck.name}</strong>
                         <small>{deck.cardCount} cards · {deck.nextReviewAt ? `Review ${formatDate(deck.nextReviewAt)}` : "Unscheduled"}
                           {pinnedIds.includes(deck.id) && " · Pinned"}</small>
+                        {deck.wikiLink && <small className="session-wiki-label">Wiki · {deck.wikiLink.title}</small>}
                       </button>
                       <button className="secondary-button" type="button" disabled={isSaving || deck.isArchived || !deck.cardCount}
                         onClick={() => void startStudyByDeckId(deck.id, canContinue)}>
@@ -1639,12 +1656,12 @@ export function FlashcardsPage(props: FlashcardsPageProps) {
                           </button>
                         </div>
                       </details>
-                      {previewDeckId === deck.id && <div className="session-preview-inline"><SessionPreview deck={deck} /></div>}
+                      {previewDeckId === deck.id && <div className="session-preview-inline"><SessionPreview deck={deck} onOpenWiki={props.onOpenWiki} /></div>}
                     </li>
                     );
                   })}
                 </ul>
-                {previewDeck && <div className="session-preview-desktop"><SessionPreview deck={previewDeck} /></div>}
+                {previewDeck && <div className="session-preview-desktop"><SessionPreview deck={previewDeck} onOpenWiki={props.onOpenWiki} /></div>}
               </div>
               <PaginationBar
                 currentPage={deckPage}
@@ -1753,10 +1770,17 @@ function PageHeading(props: PageHeadingProps) {
   );
 }
 
-function SessionPreview({ deck }: { deck: FlashcardDeckSummary }) {
+function SessionPreview({ deck, onOpenWiki }: {
+  deck: FlashcardDeckSummary;
+  onOpenWiki?: (id: string) => void;
+}) {
+  const link = deck.wikiLink;
   return <section className="panel session-preview" aria-label={`Preview of ${deck.name}`}>
     <h4>{deck.name}</h4>
     {deck.description && <p>{deck.description}</p>}
+    {link && onOpenWiki && <button className="text-button" type="button" onClick={() => onOpenWiki(link.id)}>
+      Open Wiki topic: {link.title}
+    </button>}
     <div className="tag-row compact">{deck.tags.map(tag => <span key={tag}>#{tag}</span>)}</div>
     <p>{deck.totalRuns} runs · {deck.knownReviews}/{deck.totalReviews} known</p>
     <small>Last practiced {deck.lastPracticedAt ? formatDate(deck.lastPracticedAt) : "never"}</small>
@@ -2128,6 +2152,7 @@ interface FlashcardDeckFormPanelProps {
  * @returns The saved session form.
  */
 function FlashcardDeckFormPanel(props: FlashcardDeckFormPanelProps) {
+  const [wikiPickerOpened, setWikiPickerOpened] = useState(false);
   const [selectedSearch, setSelectedSearch] = useState("");
   const [selectedPage, setSelectedPage] = useState(1);
   const selectedIds = new Set(props.form.selectedCardIds);
@@ -2167,6 +2192,16 @@ function FlashcardDeckFormPanel(props: FlashcardDeckFormPanelProps) {
           placeholder="What this saved session should drill."
         />
       </label>
+
+      <details className="collapsible-filter-panel" onToggle={event => {
+        if (event.currentTarget.open) setWikiPickerOpened(true);
+      }}>
+        <summary><span>Linked Wiki topic</span><small>{props.form.wikiPageId
+          ? props.form.wikiPageId === props.selectedDeck?.wikiLink?.id ? props.selectedDeck.wikiLink.title : "Topic selected"
+          : "Optional"}</small></summary>
+        {wikiPickerOpened && <WikiTopicPicker value={props.form.wikiPageId} currentTitle={props.selectedDeck?.wikiLink?.title}
+          emptyLabel="No Wiki link" onChange={id => props.onChange("wikiPageId", id)} />}
+      </details>
 
       <fieldset className="flashcard-selection">
         <legend>Flashcards</legend>
@@ -2498,6 +2533,7 @@ function createFlashcardForm(flashcard: Flashcard): FlashcardForm {
 function createFlashcardDeckForm(deck: FlashcardDeck): FlashcardDeckForm {
   return {
     name: deck.name,
+    wikiPageId: deck.wikiLink?.id ?? "",
     description: deck.description ?? "",
     defaultSessionSize: String(deck.defaultSessionSize || 25),
     selectedCardIds: deck.cards.map((card) => card.id),
@@ -2564,7 +2600,7 @@ function createImportDraft(flashcard: CreateFlashcardRequest, index: number): Fl
  * @param form - Editable saved learning session form.
  * @returns Saved learning session request.
  */
-function toSaveFlashcardDeckRequest(form: FlashcardDeckForm, newFlashcards: CreateFlashcardRequest[]) {
+function toSaveFlashcardDeckRequest(form: FlashcardDeckForm, newFlashcards: CreateFlashcardRequest[], previous: FlashcardDeck | null) {
   const defaultSessionSize = Number(form.defaultSessionSize);
 
   return {
@@ -2572,6 +2608,7 @@ function toSaveFlashcardDeckRequest(form: FlashcardDeckForm, newFlashcards: Crea
     description: form.description.trim(),
     defaultSessionSize: Number.isFinite(defaultSessionSize) ? defaultSessionSize : 25,
     flashcardIds: form.selectedCardIds,
+    ...(form.wikiPageId ? { wikiPageId: form.wikiPageId } : previous?.wikiLink ? { unlinkWikiPage: true } : {}),
     ...(newFlashcards.length ? { newFlashcards } : {})
   };
 }

@@ -679,12 +679,15 @@ beforeEach(() => {
           [deck.name, deck.description ?? ""].join(" ").toLowerCase().includes(normalizedSearch)
         )
       : flashcardDeckSummaries;
+    const matchingDecks = filters.wikiPageId
+      ? filteredDecks.filter(deck => deck.wikiLink?.id === filters.wikiPageId)
+      : filteredDecks;
     const start = (page - 1) * pageSize;
 
     return {
-      items: filteredDecks.slice(start, start + pageSize),
-      tags: [...new Set(filteredDecks.flatMap((deck) => deck.tags))].sort(),
-      totalCount: filteredDecks.length,
+      items: matchingDecks.slice(start, start + pageSize),
+      tags: [...new Set(matchingDecks.flatMap((deck) => deck.tags))].sort(),
+      totalCount: matchingDecks.length,
       page,
       pageSize
     };
@@ -1709,6 +1712,36 @@ describe("App", () => {
       defaultSessionSize: 25,
       flashcardIds: ["flashcard-1"]
     });
+  });
+
+  it("links a learning session to a Wiki root while saving the deck", async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Flashcards" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    const summary = await screen.findByText("Linked Wiki topic");
+    const details = summary.closest("details")!;
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
+    await screen.findByRole("option", { name: "Algorithm" });
+    fireEvent.change(screen.getByRole("combobox", { name: "Wiki topic" }), { target: { value: "wiki-1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save learning session" }));
+    expect(updateFlashcardDeck).toHaveBeenCalledWith(
+      "deck-1", expect.objectContaining({ wikiPageId: "wiki-1" })
+    );
+  });
+
+  it("opens a linked learning session from the Wiki article", async () => {
+    const listDecks = vi.mocked(getFlashcardDecks).getMockImplementation()!;
+    vi.mocked(getFlashcardDecks).mockImplementation(filters =>
+      filters?.wikiPageId === "wiki-1" ? Promise.resolve({
+        items: [{ ...flashcardDeckSummaries[0], wikiLink: { id: "wiki-1", title: "Algorithm" } }],
+        page: 1, pageSize: 5, tags: [], totalCount: 1
+      }) : listDecks(filters));
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Wiki" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Study Interview flashcards" }));
+    await screen.findByRole("button", { name: "Show answer" });
+    expect(getFlashcardDeck).toHaveBeenCalledWith("deck-1");
   });
 
   it("adds a new card and JSON cards directly to a saved learning session", async () => {
